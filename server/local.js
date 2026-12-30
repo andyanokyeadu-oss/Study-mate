@@ -1,0 +1,567 @@
+// Built-in study engine. Works with no external AI key: it reads the student's
+// material and builds summaries, explanations, practice questions and quizzes.
+
+const STOP = new Set(
+  `a about above after again against all also am an and any are as at be because been before being below between both but by can could did do does doing down during each few for from further had has have having he her here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not now of off on once only or other our ours ourselves out over own same she should so some such than that the their theirs them themselves then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours yourself yourselves`.split(
+    /\s+/
+  )
+);
+
+const QUESTION_WORDS = new Set(
+  `explain summarise summarize summary describe discuss define definition what how why steps step clearly simple words difference between concept concepts example examples please about tell give provide show help understand topic topics practice questions question generate with and the a an of in on for to is are do does can you me my i it this that these those from into by as at or be been being there their them then than also some any more most much many few little own same so such only just very too up out off over under again further once here when where which who whom whose what why how all each every both either neither no nor not main material materials lecture lectures slide slides notes note document documents file files`.split(
+    /\s+/
+  )
+);
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function splitSentences(text) {
+  const raw = String(text || '')
+    .replace(/\r/g, '\n')
+    .split(/\n+/)
+    .flatMap((line) => {
+      const l = line.replace(/[ \t]+/g, ' ').trim();
+      if (!l || l.length < 25) return [];
+      if (/^(slide|speaker notes|slide \d+)\s*:?$/i.test(l)) return [];
+      if (l.length <= 280) return [l];
+      return l.split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/);
+    });
+  const out = [];
+  const seen = new Set();
+  for (let s of raw) {
+    s = s.replace(/^[•▪◦*\-–—]\s+/, '').replace(/\s+/g, ' ').trim();
+    const words = s.split(' ').filter(Boolean);
+    if (words.length < 4 || s.length < 25 || s.length > 480) continue;
+    const letters = (s.match(/[A-Za-z]/g) || []).length;
+    if (letters / s.length < 0.55) continue;
+    const key = s.toLowerCase().replace(/[^a-z0-9 ]/g, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
+function analyze(text) {
+  const sentences = splitSentences(text);
+  const freq = new Map();
+  const casing = new Map();
+  for (const s of sentences) {
+    const tokens = s.match(/[A-Za-z][A-Za-z'-]{2,}/g) || [];
+    for (const tok of tokens) {
+      const lower = tok.toLowerCase().replace(/'s$/, '');
+      if (lower.length < 3 || STOP.has(lower)) continue;
+      freq.set(lower, (freq.get(lower) || 0) + 1);
+      if (!casing.has(lower) || (/^[A-Z]/.test(tok) && !/^[A-Z]/.test(casing.get(lower)))) casing.set(lower, tok);
+    }
+  }
+  const terms = [];
+  for (const [lower, count] of freq.entries()) {
+    const display = casing.get(lower) || lower;
+    const capitalized = /^[A-Z]/.test(display);
+    if (lower.length < 4) continue;
+    if (count < 2 && !capitalized) continue;
+    terms.push({ term: display.replace(/['-]+$/, ''), key: lower, freq: count, score: count * Math.log(2 + lower.length) + (capitalized ? 0.4 : 0) });
+  }
+  terms.sort((a, b) => b.score - a.score || b.freq - a.freq);
+  const topTerms = terms.slice(0, 45);
+
+  const scoreSentence = (s) => {
+    const tokens = (s.match(/[A-Za-z][A-Za-z'-]{2,}/g) || []).map((t) => t.toLowerCase().replace(/'s$/, ''));
+    if (!tokens.length) return 0;
+    let total = 0;
+    for (const t of tokens) total += freq.get(t) || 0;
+    const avg = total / Math.sqrt(tokens.length);
+    const posBonus = sentences.indexOf(s) < 3 ? 1.15 : 1;
+    return avg * posBonus;
+  };
+  const ranked = sentences.map((s, i) => ({ s, i, score: scoreSentence(s) })).sort((a, b) => b.score - a.score);
+  return { sentences, freq, terms: topTerms, ranked };
+}
+
+function topSentences(sentences, n) {
+  const a = analyze(sentences.join('\n'));
+  return a.ranked.slice(0, n).sort((x, y) => x.i - y.i).map((r) => r.s);
+}
+
+function findDefinitions(sentences) {
+  const defs = [];
+  const badStart = /^(it|this|that|there|these|those|they|he|she|we|you|i|which|what|who|one|some|many|each|all|such|here|then|now|his|her|its|our|their|your|my)\b/i;
+  for (const sentence of sentences) {
+    const m =
+      sentence.match(/^(.{2,64}?)\s+(?:is|are)\s+(?:(?:a|an|the)\s+|(?:defined|known|referred to)\s+as\s+|called\s+)?(.{15,})$/i) ||
+      sentence.match(/^(.{2,64}?)\s+(?:refers to|means|describes|is defined as|can be defined as)\s+(.{15,})$/i);
+    if (!m) continue;
+    let term = m[1].trim().replace(/^(the|a|an)\s+/i, '');
+    if (!term || badStart.test(term)) continue;
+    if (term.split(/\s+/).length > 5) continue;
+    if (m[0].length - term.length < 25) continue;
+    if (term.split(/\s+/).some((w) => ['that', 'which', 'who', 'because', 'when', 'while', 'if', 'and', 'or'].includes(w.toLowerCase()))) continue;
+    defs.push({ term, sentence, key: term.toLowerCase() });
+  }
+  return defs;
+}
+
+function shorten(s, max = 170) {
+  if (s.length <= max) return s;
+  return s.slice(0, max - 1).replace(/\s+\S*$/, '') + '…';
+}
+
+function mentions(sentence, term) {
+  return new RegExp(`\\b${escapeRegExp(term)}\\b`, 'i').test(sentence);
+}
+
+function blankTerm(sentence, term) {
+  return sentence.replace(new RegExp(`\\b${escapeRegExp(term)}\\b`, 'gi'), '_____');
+}
+
+function sentenceTerms(sentence, terms) {
+  return terms.filter((t) => mentions(sentence, t.term)).sort((a, b) => b.score - a.score);
+}
+
+function cleanQuestionText(s) {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+const POINTS = { mcq: 1, fill: 1, numerical: 2, theory: 5 };
+
+function buildMcqPool(analysis) {
+  const { sentences, terms, ranked } = analysis;
+  const pool = [];
+  const used = new Set();
+  const pickDistractors = (target, sentence, n = 3) => {
+    const candidates = terms.filter((t) => t.key !== target.key && !mentions(sentence, t.term));
+    const byLen = candidates.slice().sort((a, b) => Math.abs(a.term.length - target.term.length) - Math.abs(b.term.length - target.term.length));
+    const near = byLen.slice(0, 12);
+    const out = [];
+    for (const t of shuffled(near)) {
+      if (out.length >= n) break;
+      out.push(t.term);
+    }
+    return out;
+  };
+
+  // 1) Cloze MCQs: choose the best word to complete the sentence.
+  for (const r of ranked.slice(0, 14)) {
+    if (pool.length >= 10) break;
+    const inSentence = sentenceTerms(r.s, terms);
+    if (!inSentence.length) continue;
+    const target = inSentence[0];
+    if (target.term.length < 4) continue;
+    const distractors = pickDistractors(target, r.s);
+    if (distractors.length < 3) continue;
+    const blanked = blankTerm(r.s, target.term);
+    if (!blanked.includes('_____')) continue;
+    const prompt = `Choose the best word or phrase to complete the sentence from your material:\n\n"${blanked}"`;
+    if (used.has(prompt)) continue;
+    used.add(prompt);
+    pool.push({
+      type: 'mcq',
+      prompt: cleanQuestionText(prompt),
+      options: shuffled([target.term, ...distractors]),
+      answer: target.term,
+      explanation: `The complete statement from your material is: "${r.s}"`,
+      points: POINTS.mcq,
+      tolerance: 0
+    });
+  }
+
+  // 2) Definition MCQs: which statement best describes this term?
+  const defs = findDefinitions(sentences);
+  if (defs.length >= 2) {
+    for (let i = pool.length; i < 12 && defs.length >= 2; i++) {
+      const def = defs[(i * 3) % defs.length];
+      const others = defs.filter((d) => d.key !== def.key).map((d) => shorten(d.sentence));
+      const wrong = shuffled(others).slice(0, 3);
+      if (wrong.length < 3) break;
+      const prompt = `Which of the following best describes "${def.term}"?`;
+      if (used.has(prompt)) continue;
+      used.add(prompt);
+      pool.push({
+        type: 'mcq',
+        prompt,
+        options: shuffled([shorten(def.sentence), ...wrong]),
+        answer: shorten(def.sentence),
+        explanation: `From your material: "${def.sentence}"`,
+        points: POINTS.mcq,
+        tolerance: 0
+      });
+    }
+  }
+  return shuffled(pool);
+}
+
+function buildFillPool(analysis) {
+  const { terms, ranked } = analysis;
+  const pool = [];
+  const used = new Set();
+  for (const r of ranked.slice(0, 22)) {
+    if (pool.length >= 10) break;
+    const inSentence = sentenceTerms(r.s, terms);
+    const target = inSentence.find((t) => t.term.length >= 4);
+    if (!target) continue;
+    const blanked = blankTerm(r.s, target.term);
+    if (!blanked.includes('_____')) continue;
+    const prompt = `Fill in the blank: "${blanked}"`;
+    if (used.has(prompt)) continue;
+    used.add(prompt);
+    pool.push({
+      type: 'fill',
+      prompt: cleanQuestionText(prompt),
+      answer: target.term,
+      explanation: `The complete statement from your material is: "${r.s}"`,
+      points: POINTS.fill,
+      tolerance: 0
+    });
+  }
+  return shuffled(pool);
+}
+
+function buildNumericalPool(analysis) {
+  const { sentences } = analysis;
+  const pool = [];
+  const used = new Set();
+  const skipBefore = /\b(figure|fig|table|chapter|unit|slide|page|section|equation|eq|model|week|part|no|level|year|grade)\s*\.?\s*$/i;
+  for (const sentence of sentences) {
+    if (pool.length >= 8) break;
+    if (/^(slide|week|chapter)\b/i.test(sentence)) continue;
+    const re = /(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(\s*%|\s*percent)?/g;
+    let m;
+    while ((m = re.exec(sentence))) {
+      const before = sentence.slice(0, m.index);
+      if (skipBefore.test(before)) continue;
+      if (/\b(19|20)\d{2}\b/.test(m[1]) && /(in|since|from|year|by)\s*$/i.test(before)) continue;
+      const raw = m[1];
+      const unit = (m[2] || '').trim();
+      const numeric = raw.replace(/,/g, '');
+      const blanked = sentence.slice(0, m.index) + '_____' + (unit && !raw.includes('%') ? ' ' + unit : '') + sentence.slice(m.index + m[0].length);
+      const prompt = `Find the missing value from your material:\n\n"${blanked}"`;
+      if (used.has(prompt) || /_____\s*_____/.test(blanked)) continue;
+      used.add(prompt);
+      pool.push({
+        type: 'numerical',
+        prompt: cleanQuestionText(prompt),
+        answer: numeric,
+        explanation: `The complete statement from your material is: "${sentence}"`,
+        points: POINTS.numerical,
+        tolerance: numeric.includes('.') ? 0.01 : 0
+      });
+      break;
+    }
+  }
+  return shuffled(pool);
+}
+
+function buildTheoryPool(analysis, difficulty) {
+  const { sentences, terms, ranked, freq } = analysis;
+  const pool = [];
+  const used = new Set();
+  const hard = difficulty === 'hard';
+  const termList = terms.slice(0, 10);
+  for (const t of termList) {
+    if (pool.length >= 8) break;
+    if (t.term.length < 4) continue;
+    const related = sentences
+      .filter((s) => mentions(s, t.term))
+      .sort((a, b) => {
+        const score = (s) => (s.match(/[A-Za-z]+/g) || []).reduce((n, w) => n + (freq.get(w.toLowerCase()) || 0), 0);
+        return score(b) - score(a);
+      })
+      .slice(0, 3);
+    const support = related.length ? related : ranked.slice(0, 2).map((r) => r.s);
+    const prompt = hard
+      ? `"${t.term}" — explain what it means, why it matters, and support your answer with an example from your material.`
+      : `Explain "${t.term}" in your own words.`;
+    const key = prompt.toLowerCase();
+    if (used.has(key)) continue;
+    used.add(key);
+    pool.push({
+      type: 'theory',
+      prompt,
+      answer: support.join(' '),
+      explanation: `A strong answer should include these points from your material: ${support.map((s) => `"${shorten(s, 120)}"`).join(' ')}`,
+      points: POINTS.theory,
+      tolerance: 0
+    });
+  }
+  if (!pool.length && ranked.length) {
+    const s = ranked[0].s;
+    pool.push({
+      type: 'theory',
+      prompt: 'Summarise the main idea of the material in your own words.',
+      answer: s,
+      explanation: 'A strong answer should state the main idea clearly and add supporting details from the material.',
+      points: POINTS.theory,
+      tolerance: 0
+    });
+  }
+  return shuffled(pool);
+}
+
+function buildPracticalTheoryPool(analysis, difficulty) {
+  const { sentences, terms, ranked, freq } = analysis;
+  const pool = [];
+  const used = new Set();
+  const hard = difficulty === 'hard';
+  const termList = terms.slice(0, 10);
+  for (const t of termList) {
+    if (pool.length >= 8) break;
+    if (t.term.length < 4) continue;
+    const related = sentences
+      .filter((s) => mentions(s, t.term))
+      .sort((a, b) => {
+        const score = (s) => (s.match(/[A-Za-z]+/g) || []).reduce((n, w) => n + (freq.get(w.toLowerCase()) || 0), 0);
+        return score(b) - score(a);
+      })
+      .slice(0, 3);
+    const support = related.length ? related : ranked.slice(0, 2).map((r) => r.s);
+    const prompt = hard
+      ? `Practical case: Your supervisor asks you to use "${t.term}" in a real task. Describe the steps you would take, what you would check, and why each step matters. Use your material to support your answer.`
+      : `Practical case: During a practical session, your partner is not sure how to handle "${t.term}". Explain what it means, what you would do, and why it matters. Use your material to support your answer.`;
+    const key = prompt.toLowerCase();
+    if (used.has(key)) continue;
+    used.add(key);
+    pool.push({
+      type: 'theory',
+      prompt,
+      answer: support.join(' '),
+      explanation: `A strong answer should include these points from your material: ${support.map((s) => `"${shorten(s, 120)}"`).join(' ')}`,
+      points: POINTS.theory,
+      tolerance: 0
+    });
+  }
+  if (!pool.length && ranked.length) {
+    const s = ranked[0].s;
+    pool.push({
+      type: 'theory',
+      prompt: 'Practical case: You must explain the main idea of your material to a new student during a practical session. What would you tell them, and why does it matter? Use your material.',
+      answer: s,
+      explanation: 'A strong answer should state the main idea clearly and add supporting details from the material.',
+      points: POINTS.theory,
+      tolerance: 0
+    });
+  }
+  return shuffled(pool);
+}
+
+function toPracticalQuestion(q) {
+  if (q.type === 'mcq') return { ...q, prompt: `Practical task: ${q.prompt}` };
+  if (q.type === 'fill') return { ...q, prompt: q.prompt.replace(/^Fill in the blank:\s*/i, 'Practical task: Complete the missing term or step from this procedure: ') };
+  if (q.type === 'numerical') return { ...q, prompt: q.prompt.replace(/^Find the missing value from your material:\s*/i, 'Practical task: You must find the missing value to finish this procedure. Work it out from your material: ') };
+  return q;
+}
+
+function shuffled(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function generateLocalQuiz(text, counts = {}, difficulty = 'medium', mode = 'standard') {
+  const analysis = analyze(text);
+  if (analysis.sentences.length < 3) {
+    const err = new Error(
+      'This material does not have enough readable text to build questions. Upload a text-based PDF, DOCX, PPTX or TXT file, or use a document with more text.'
+    );
+    err.status = 400;
+    err.code = 'NOT_ENOUGH_TEXT';
+    throw err;
+  }
+  const wanted = {
+    mcq: Math.max(0, Math.min(20, Number(counts.mcq) || 0)),
+    fill: Math.max(0, Math.min(20, Number(counts.fill) || 0)),
+    numerical: Math.max(0, Math.min(20, Number(counts.numerical) || 0)),
+    theory: Math.max(0, Math.min(20, Number(counts.theory) || 0))
+  };
+  const total = wanted.mcq + wanted.fill + wanted.numerical + wanted.theory;
+  if (total < 1) throw Object.assign(new Error('Choose at least one question to generate.'), { status: 400 });
+
+  const practical = mode === 'practical';
+  const pools = {
+    mcq: buildMcqPool(analysis),
+    fill: buildFillPool(analysis),
+    numerical: buildNumericalPool(analysis),
+    theory: practical ? buildPracticalTheoryPool(analysis, difficulty) : buildTheoryPool(analysis, difficulty)
+  };
+  const order = ['mcq', 'fill', 'numerical', 'theory'];
+  const picked = [];
+  const seen = new Set();
+  const take = (type, n, own) => {
+    let taken = 0;
+    const pool = pools[type];
+    for (let i = 0; i < pool.length && taken < n; i++) {
+      if (pool[i].used) continue;
+      const key = pool[i].prompt.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(key)) continue;
+      if (own && pool[i].__usedBy && pool[i].__usedBy !== type) continue;
+      seen.add(key);
+      pool[i].used = true;
+      pool[i].__usedBy = type;
+      picked.push(pool[i]);
+      taken++;
+    }
+    return taken;
+  };
+  const got = {};
+  for (const t of order) got[t] = take(t, wanted[t], true);
+  // Borrow from other pools when a question type has too few source sentences.
+  let deficit = 0;
+  for (const t of order) deficit += Math.max(0, wanted[t] - got[t]);
+  for (const t of order) {
+    if (deficit <= 0) break;
+    const extra = take(t, deficit, false);
+    deficit -= extra;
+  }
+  const questions = shuffled(picked).map(({ used, __usedBy, ...q }) => (practical ? toPracticalQuestion(q) : q));
+  if (!questions.length) {
+    const err = new Error('The built-in engine could not create questions from this material. Try a longer document or add an AI key for richer questions.');
+    err.status = 422;
+    throw err;
+  }
+  return { questions, engine: 'builtin' };
+}
+
+// ---------- Study Hub answers (built-in) ----------
+
+function topicFromQuestion(question) {
+  const words = String(question || '')
+    .replace(/[^\w\s'-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  // Drop stop words but keep a trailing phrase of meaningful words.
+  const kept = words.filter((w) => !QUESTION_WORDS.has(w.toLowerCase()) && w.length > 1);
+  return kept.slice(0, 6).join(' ');
+}
+
+function relevantSentences(analysis, topic, n = 4) {
+  const keys = topic
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !QUESTION_WORDS.has(w));
+  if (!keys.length) return analysis.ranked.slice(0, n).map((r) => r.s);
+  const scored = analysis.ranked
+    .map((r) => {
+      const lower = r.s.toLowerCase();
+      let hits = 0;
+      for (const k of keys) {
+        if (lower.includes(k)) hits += 1;
+        else if (k.length > 5 && lower.includes(k.slice(0, Math.max(5, k.length - 2)))) hits += 0.4;
+      }
+      return { ...r, hits, total: hits * 10 + r.score };
+    })
+    .filter((r) => r.hits > 0)
+    .sort((a, b) => b.total - a.total);
+  if (!scored.length) return analysis.ranked.slice(0, n).map((r) => r.s);
+  return scored.slice(0, n).map((r) => r.s);
+}
+
+function bullets(items) {
+  return items.map((s) => `- ${s}`).join('\n');
+}
+
+function summarizeLocal(text, title) {
+  const analysis = analyze(text);
+  if (analysis.sentences.length < 2) {
+    return 'This material has very little readable text. If it is a scanned PDF, its text may not be readable. Upload a text-based file or type the notes you want to summarise.';
+  }
+  const n = Math.min(7, Math.max(3, Math.round(analysis.sentences.length / 6)));
+  const main = topSentences(analysis.sentences, n);
+  const termsLine = analysis.terms.slice(0, 8).map((t) => t.term).join(', ');
+  return [
+    `### Summary of "${title}"`,
+    '',
+    bullets(main),
+    termsLine ? `\n**Key terms in this material:** ${termsLine}` : '',
+    `\n_${analysis.sentences.length} readable statements were found in this document._`
+  ]
+    .filter((x) => x !== '')
+    .join('\n');
+}
+
+function explainLocal(text, question, title, mode) {
+  const analysis = analyze(text);
+  if (analysis.sentences.length < 2) {
+    return 'This material has very little readable text. If it is a scanned PDF, the text may not be readable. Upload a text-based file, then ask again.';
+  }
+  const topic = topicFromQuestion(question) || title;
+  const relevant = relevantSentences(analysis, topic, mode === 'steps' ? 6 : 4);
+  const main = topSentences(analysis.sentences, 5);
+  const defs = findDefinitions(analysis.sentences).filter((d) => {
+    const k = topic.toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
+    return k.some((w) => d.term.toLowerCase().includes(w));
+  });
+
+  if (mode === 'steps') {
+    const steps = relevant.length >= 2 ? relevant : main;
+    const lines = [`### Step by step: ${topic}`, '', 'Here is the order your material gives:', ''];
+    steps.forEach((s, i) => lines.push(`**Step ${i + 1}.** ${s}`, ''));
+    lines.push('**Remember this order.** Try to explain each step aloud in your own words before you move to the next one.');
+    return lines.join('\n');
+  }
+
+  const lines = [`### ${topic}`, ''];
+  if (defs.length) {
+    lines.push(`**Definition from your material:** ${defs[0].sentence}`, '');
+  }
+  lines.push('**What your material says:**', '', bullets(relevant), '');
+  if (topic && topic.toLowerCase() !== (title || '').toLowerCase()) {
+    lines.push('**To remember it:**', `1. Say what "${topic}" is in one sentence.`, '2. Name its main parts or features from the points above.', '3. Give one example from your lecture notes.', '');
+  }
+  const others = main.filter((s) => !relevant.includes(s)).slice(0, 3);
+  if (others.length) {
+    lines.push('**Related points from the same material:**', '', bullets(others), '');
+  }
+  lines.push('**Test yourself:** Close this answer and write down the main idea in two sentences. Then open it again and compare.');
+  return lines.join('\n');
+}
+
+function practiceLocal(text, question, title) {
+  const topic = topicFromQuestion(question);
+  let quiz;
+  try {
+    quiz = generateLocalQuiz(text, { mcq: 2, fill: 1, numerical: 1, theory: 1 }, 'medium');
+  } catch (err) {
+    return err.message;
+  }
+  const lines = [`### Practice questions${topic ? ` on ${topic}` : ''}`, ''];
+  quiz.questions.slice(0, 5).forEach((q, i) => {
+    const label = { mcq: 'Multiple choice', fill: 'Fill in the blank', numerical: 'Numerical', theory: 'Theory' }[q.type];
+    lines.push(`**${i + 1}. ${label}** — ${q.prompt}`, '');
+    if (q.options) lines.push(...q.options.map((o) => `- ${o}`), '');
+    lines.push(`**Answer:** ${q.answer}`, '');
+    if (q.explanation) lines.push(`**Why:** ${q.explanation}`, '');
+  });
+  return lines.join('\n');
+}
+
+function localStudyAnswer({ mode, message, title, text }) {
+  if (mode === 'summarize' || (!String(message || '').trim() && mode !== 'practice')) {
+    if (!text) return 'Select one of your uploaded materials first. Then I can summarise it for you.';
+    return summarizeLocal(text, title || 'your material');
+  }
+  if (mode === 'practice') {
+    if (!text) return 'Select one of your uploaded materials first. Then I can make practice questions for you.';
+    return practiceLocal(text, message, title);
+  }
+  if (!text) {
+    return [
+      '### I need your lecture material',
+      '',
+      'The built-in study engine does not have an AI key, so it answers from your uploaded materials only.',
+      '',
+      '- Open **Materials** and upload the lecture slides, PDF or notes on this topic.',
+      '- Pick that material at the top of the Study Hub, then ask your question again.',
+      '',
+      'Ask me to **explain**, give **step-by-step** help, **summarise** your notes or make **practice questions**.'
+    ].join('\n');
+  }
+  return explainLocal(text, message, title, mode);
+}
+
+module.exports = { STOP, QUESTION_WORDS, splitSentences, analyze, topSentences, findDefinitions, generateLocalQuiz, localStudyAnswer, summarizeLocal, explainLocal, practiceLocal, escapeRegExp };

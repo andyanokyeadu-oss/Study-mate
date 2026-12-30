@@ -88,7 +88,7 @@ export function Field({ label, hint, children, htmlFor }) {
   );
 }
 
-export function Stepper({ value, onChange, min = 0, max = 20 }) {
+export function Stepper({ value, onChange, min = 0, max = 150 }) {
   return (
     <div className="stepper">
       <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="Decrease">

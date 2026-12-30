@@ -181,10 +181,10 @@ router.post(
       throw new HttpError(400, 'This material has too little readable text to make a quiz. Upload a text-based PDF, DOCX or PPTX file, or upload a TXT file with your notes.');
     }
     const counts = {};
-    for (const t of TYPES) counts[t] = Math.max(0, Math.min(20, Math.round(Number(req.body?.counts?.[t]) || 0)));
+    for (const t of TYPES) counts[t] = Math.max(0, Math.min(150, Math.round(Number(req.body?.counts?.[t]) || 0)));
     const total = counts.mcq + counts.fill + counts.numerical + counts.theory;
     if (total < 1) throw new HttpError(400, 'Choose at least one question to generate.');
-    if (total > 40) throw new HttpError(400, 'A quiz can have at most 40 questions.');
+    if (total > 150) throw new HttpError(400, 'A quiz can have at most 150 questions.');
     const difficulty = ['easy', 'medium', 'hard'].includes(req.body?.difficulty) ? req.body.difficulty : 'medium';
     const mode = req.body?.mode === 'practical' ? 'practical' : 'standard';
     const timer = parseTimeSettings(req.body || {});

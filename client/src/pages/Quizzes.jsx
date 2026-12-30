@@ -308,7 +308,7 @@ export function QuizzesPage() {
                       <strong>{TYPE_META[t].label}</strong>
                       <span>{(builder.mode === 'practical' ? PRACTICAL_HINTS : TYPE_HINTS)[t]}</span>
                     </div>
-                    <Stepper value={builder.counts[t]} onChange={(v) => setBuilder({ ...builder, counts: { ...builder.counts, [t]: v } })} min={0} max={20} />
+                    <Stepper value={builder.counts[t]} onChange={(v) => setBuilder({ ...builder, counts: { ...builder.counts, [t]: v } })} min={0} max={150} />
                   </div>
                 ))}
               </div>

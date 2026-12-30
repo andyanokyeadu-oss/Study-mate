@@ -373,10 +373,10 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'medium', mode = 'sta
     throw err;
   }
   const wanted = {
-    mcq: Math.max(0, Math.min(20, Number(counts.mcq) || 0)),
-    fill: Math.max(0, Math.min(20, Number(counts.fill) || 0)),
-    numerical: Math.max(0, Math.min(20, Number(counts.numerical) || 0)),
-    theory: Math.max(0, Math.min(20, Number(counts.theory) || 0))
+    mcq: Math.max(0, Math.min(150, Number(counts.mcq) || 0)),
+    fill: Math.max(0, Math.min(150, Number(counts.fill) || 0)),
+    numerical: Math.max(0, Math.min(150, Number(counts.numerical) || 0)),
+    theory: Math.max(0, Math.min(150, Number(counts.theory) || 0))
   };
   const total = wanted.mcq + wanted.fill + wanted.numerical + wanted.theory;
   if (total < 1) throw Object.assign(new Error('Choose at least one question to generate.'), { status: 400 });

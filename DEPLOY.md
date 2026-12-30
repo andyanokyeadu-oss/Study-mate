@@ -25,7 +25,7 @@ The app is ready for two hosts: Railway and Render. Both need the code in a GitH
 
 1. Sign in at https://railway.com with GitHub.
 2. Choose **New Project** -> **Deploy from GitHub repo** -> pick `study-mate`.
-   Railway reads `railway.toml` and runs `npm ci && npm run build`, then `npm start`.
+   Railway reads `railway.toml`, installs packages with `npm ci`, runs `npm run build`, then `npm start`.
 3. Open the service -> **Settings** -> **Volumes** -> **Add Volume**.
    Set the mount path to `/data`.
 4. Open **Variables** -> **New Variable**:

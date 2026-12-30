@@ -199,7 +199,7 @@ async function studyAnswer({ mode, message, materialTitle, context, history, use
       console.error('[study] AI failed:', err.message);
       const fallback = localStudyAnswer({ mode, message, title: materialTitle, text: context });
       return {
-        answer: `${fallback}\n\n---\n_The AI service did not respond (${err.message}). The built-in study engine answered instead._`,
+        answer: `${fallback}\n\n---\n_The AI service is currently unavailable (${err.message}). Adding a free API key in Profile → Study engine (OpenRouter free model) will give you instant AI answers even without uploaded materials._`,
         engine: 'builtin',
         aiError: true
       };
@@ -406,7 +406,7 @@ async function generateQuiz({ text, title, counts, difficulty, userId, mode = 's
           console.error('[quiz] free AI fallback failed:', err2.message);
         }
       }
-      if (!(ai && ai.questions.length)) aiNote = `AI service did not respond (${err.message}). The built-in engine made the questions.`;
+      if (!(ai && ai.questions.length)) aiNote = `AI service is currently unavailable (${err.message}). The built-in engine made the questions. Add a free API key in Profile → Study engine for AI questions.`;
     }
     if (ai && ai.questions.length) {
       questions = trimToCounts(ai.questions, counts);

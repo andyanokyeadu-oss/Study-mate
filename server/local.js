@@ -553,12 +553,13 @@ function localStudyAnswer({ mode, message, title, text }) {
     return [
       '### I need your lecture material',
       '',
-      'The built-in study engine does not have an AI key, so it answers from your uploaded materials only.',
+      'The built-in study engine answers from your uploaded materials only.',
       '',
       '- Open **Materials** and upload the lecture slides, PDF or notes on this topic.',
       '- Pick that material at the top of the Study Hub, then ask your question again.',
       '',
-      'Ask me to **explain**, give **step-by-step** help, **summarise** your notes or make **practice questions**.'
+      'To get AI answers even without materials, add a free API key in **Profile → Study engine** (OpenRouter free model works well).',
+      '- Ask me to **explain**, give **step-by-step** help, **summarise** your notes or make **practice questions** once you have material.',
     ].join('\n');
   }
   return explainLocal(text, message, title, mode);

@@ -14,6 +14,26 @@ function stripArticles(s) {
   return s.replace(/^(the|a|an)\s+/, '');
 }
 
+// Small spelling differences should not cost a correct answer its marks.
+function editDistance(a, b) {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+function closeSpelling(given, expected) {
+  const max = given.length >= 9 ? 2 : given.length >= 5 ? 1 : 0;
+  if (!max) return false;
+  return editDistance(given, expected) <= max;
+}
+
 function toNumber(s) {
   if (s === null || s === undefined) return null;
   const m = String(s).replace(/,/g, '').match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/i);
@@ -40,6 +60,7 @@ function gradeObjective(qa, response) {
       const studentNum = toNumber(resp);
       ok = studentNum !== null && alts.some((a) => toNumber(a) !== null && Math.abs(toNumber(a) - studentNum) < 1e-9);
     }
+    if (!ok) ok = alts.some((a) => closeSpelling(given, a));
     return { is_correct: ok ? 1 : 0, awarded: ok ? points : 0, feedback: ok ? 'Correct.' : `Incorrect. Expected answer: ${answer.split('|')[0]}` };
   }
   if (qa.type === 'numerical') {

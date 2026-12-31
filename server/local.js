@@ -128,100 +128,123 @@ function cleanQuestionText(s) {
 const MAX_POOL = 150;
 const POINTS = { mcq: 1, fill: 1, numerical: 2, theory: 5 };
 
-function buildMcqPool(analysis) {
-  const { sentences, terms, ranked } = analysis;
-  const pool = [];
+function pickDistractors(terms, target, sentence, n = 3) {
+  const candidates = terms.filter((t) => t.key !== target.key && !mentions(sentence, t.term));
+  const byLen = candidates.slice().sort((a, b) => Math.abs(a.term.length - target.term.length) - Math.abs(b.term.length - target.term.length));
+  const near = byLen.slice(0, 12);
+  const out = [];
+  for (const t of shuffled(near)) {
+    if (out.length >= n) break;
+    out.push(t.term);
+  }
+  return out;
+}
+
+// Build MCQ and fill pools together so the same sentence and term is never
+// asked twice in one quiz. Each sentence gives one blank first, then more
+// blanks only if the material is short. Sentence order is shuffled so new
+// quizzes draw from more of the material.
+function buildClozePools(analysis) {
+  const { terms, ranked } = analysis;
+  const mcq = [];
+  const fill = [];
   const used = new Set();
-  const pickDistractors = (target, sentence, n = 3) => {
-    const candidates = terms.filter((t) => t.key !== target.key && !mentions(sentence, t.term));
-    const byLen = candidates.slice().sort((a, b) => Math.abs(a.term.length - target.term.length) - Math.abs(b.term.length - target.term.length));
-    const near = byLen.slice(0, 12);
-    const out = [];
-    for (const t of shuffled(near)) {
-      if (out.length >= n) break;
-      out.push(t.term);
-    }
-    return out;
+  const termUses = new Map();
+  const sentenceUsedBy = new Map();
+  const MAX_TERM_USES = 6;
+  const ordered = shuffled(ranked);
+
+  const claim = (target, sentence) => {
+    if (target.term.length < 4) return null;
+    if ((termUses.get(target.key) || 0) >= MAX_TERM_USES) return null;
+    const blanked = blankTerm(sentence, target.term);
+    if (!blanked.includes('_____')) return null;
+    const key = `${sentence.toLowerCase()}|${target.key}`;
+    if (used.has(key)) return null;
+    return { key, blanked };
+  };
+  const mark = (key, target, sentence, type) => {
+    used.add(key);
+    termUses.set(target.key, (termUses.get(target.key) || 0) + 1);
+    sentenceUsedBy.set(sentence, type);
   };
 
-  // 1) Cloze MCQs: choose the best word to complete the sentence.
-  for (const r of ranked) {
-    if (pool.length >= MAX_POOL) break;
-    const inSentence = sentenceTerms(r.s, terms);
-    if (!inSentence.length) continue;
-    for (const target of inSentence) {
-      if (pool.length >= MAX_POOL) break;
-      if (target.term.length < 4) continue;
-      const distractors = pickDistractors(target, r.s);
-      if (distractors.length < 3) continue;
-      const blanked = blankTerm(r.s, target.term);
-      if (!blanked.includes('_____')) continue;
-      const prompt = `Choose the best word or phrase to complete the sentence from your material:\n\n"${blanked}"`;
-      if (used.has(prompt)) continue;
-      used.add(prompt);
-      pool.push({
-        type: 'mcq',
-        prompt: cleanQuestionText(prompt),
-        options: shuffled([target.term, ...distractors]),
-        answer: target.term,
-        explanation: `The complete statement from your material is: "${r.s}"`,
-        points: POINTS.mcq,
-        tolerance: 0
-      });
+  // Cloze MCQs: pick the best word to complete the sentence.
+  for (let pass = 0; pass < 3 && mcq.length < MAX_POOL; pass++) {
+    for (const r of ordered) {
+      if (mcq.length >= MAX_POOL) break;
+      if (pass === 0 && sentenceUsedBy.has(r.s)) continue;
+      for (const target of sentenceTerms(r.s, terms)) {
+        const slot = claim(target, r.s);
+        if (!slot) continue;
+        const distractors = pickDistractors(terms, target, r.s);
+        if (distractors.length < 3) continue;
+        const prompt = `Choose the best word or phrase to complete the sentence from your material:\n\n"${slot.blanked}"`;
+        mcq.push({
+          type: 'mcq',
+          prompt: cleanQuestionText(prompt),
+          options: shuffled([target.term, ...distractors]),
+          answer: target.term,
+          explanation: `The complete statement from your material is: "${r.s}"`,
+          points: POINTS.mcq,
+          tolerance: 0
+        });
+        mark(slot.key, target, r.s, 'mcq');
+        break;
+      }
     }
   }
 
-  // 2) Definition MCQs: which statement best describes this term?
-  const defs = findDefinitions(sentences);
-  if (defs.length >= 2) {
-    for (let i = pool.length; i < MAX_POOL && pool.length < MAX_POOL && defs.length >= 2; i++) {
-      const def = defs[(i * 3) % defs.length];
-      const others = defs.filter((d) => d.key !== def.key).map((d) => shorten(d.sentence));
-      const wrong = shuffled(others).slice(0, 3);
-      if (wrong.length < 3) break;
+  // Definition MCQs: which statement best describes this term?
+  const defs = findDefinitions(analysis.sentences);
+  if (defs.length >= 4) {
+    const asked = new Set();
+    for (const def of shuffled(defs)) {
+      if (mcq.length >= MAX_POOL) break;
       const prompt = `Which of the following best describes "${def.term}"?`;
-      if (used.has(prompt)) continue;
-      used.add(prompt);
-      pool.push({
+      if (asked.has(prompt)) continue;
+      const correct = shorten(def.sentence);
+      const others = [...new Set(defs.filter((d) => d.key !== def.key).map((d) => shorten(d.sentence)))].filter((s) => s !== correct);
+      const wrong = shuffled(others).slice(0, 3);
+      if (wrong.length < 3) continue;
+      asked.add(prompt);
+      mcq.push({
         type: 'mcq',
         prompt,
-        options: shuffled([shorten(def.sentence), ...wrong]),
-        answer: shorten(def.sentence),
+        options: shuffled([correct, ...wrong]),
+        answer: correct,
         explanation: `From your material: "${def.sentence}"`,
         points: POINTS.mcq,
         tolerance: 0
       });
     }
   }
-  return shuffled(pool);
-}
 
-function buildFillPool(analysis) {
-  const { terms, ranked } = analysis;
-  const pool = [];
-  const used = new Set();
-  for (const r of ranked) {
-    if (pool.length >= MAX_POOL) break;
-    const inSentence = sentenceTerms(r.s, terms);
-    for (const target of inSentence) {
-      if (pool.length >= MAX_POOL) break;
-      if (target.term.length < 4) continue;
-      const blanked = blankTerm(r.s, target.term);
-      if (!blanked.includes('_____')) continue;
-      const prompt = `Complete the missing key term in this statement from your material:\n\n"${blanked}"`;
-      if (used.has(prompt)) continue;
-      used.add(prompt);
-      pool.push({
-        type: 'fill',
-        prompt: cleanQuestionText(prompt),
-        answer: target.term,
-        explanation: `The complete statement from your material is: "${r.s}"`,
-        points: POINTS.fill,
-        tolerance: 0
-      });
+  // Fill questions: prefer sentences that the MCQ cloze questions did not use.
+  for (let pass = 0; pass < 3 && fill.length < MAX_POOL; pass++) {
+    for (const r of ordered) {
+      if (fill.length >= MAX_POOL) break;
+      if (pass === 0 && sentenceUsedBy.has(r.s)) continue;
+      if (pass === 1 && sentenceUsedBy.get(r.s) === 'fill') continue;
+      for (const target of sentenceTerms(r.s, terms)) {
+        const slot = claim(target, r.s);
+        if (!slot) continue;
+        const prompt = `Complete the missing key term in this statement from your material:\n\n"${slot.blanked}"`;
+        fill.push({
+          type: 'fill',
+          prompt: cleanQuestionText(prompt),
+          answer: target.term,
+          explanation: `The complete statement from your material is: "${r.s}"`,
+          points: POINTS.fill,
+          tolerance: 0
+        });
+        mark(slot.key, target, r.s, 'fill');
+        break;
+      }
     }
   }
-  return shuffled(pool);
+
+  return { mcq: shuffled(mcq), fill: shuffled(fill) };
 }
 
 function buildNumericalPool(analysis) {
@@ -366,7 +389,15 @@ function shuffled(arr) {
   return a;
 }
 
-function generateLocalQuiz(text, counts = {}, difficulty = 'medium', mode = 'standard') {
+function promptKey(p) {
+  return String(p || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function generateLocalQuiz(text, counts = {}, difficulty = 'medium', mode = 'standard', options = {}) {
+  const avoid = new Set((options.avoid || []).map(promptKey).filter(Boolean));
   const analysis = analyze(text);
   if (analysis.sentences.length < 3) {
     const err = new Error(
@@ -386,42 +417,43 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'medium', mode = 'sta
   if (total < 1) throw Object.assign(new Error('Choose at least one question to generate.'), { status: 400 });
 
   const practical = mode === 'practical';
+  const cloze = buildClozePools(analysis);
   const pools = {
-    mcq: buildMcqPool(analysis),
-    fill: buildFillPool(analysis),
+    mcq: cloze.mcq,
+    fill: cloze.fill,
     numerical: buildNumericalPool(analysis),
     theory: practical ? buildPracticalTheoryPool(analysis, difficulty) : buildTheoryPool(analysis, difficulty)
   };
   const order = ['mcq', 'fill', 'numerical', 'theory'];
+  for (const t of order) {
+    for (const item of pools[t]) item.__repeat = avoid.has(promptKey(item.prompt));
+  }
   const picked = [];
   const seen = new Set();
-  const take = (type, n, own) => {
+  const take = (type, n, allowRepeat) => {
     let taken = 0;
     const pool = pools[type];
     for (let i = 0; i < pool.length && taken < n; i++) {
-      if (pool[i].used) continue;
-      const key = pool[i].prompt.toLowerCase().replace(/\s+/g, ' ');
-      if (seen.has(key)) continue;
-      if (own && pool[i].__usedBy && pool[i].__usedBy !== type) continue;
+      const item = pool[i];
+      if (item.used) continue;
+      if (!allowRepeat && item.__repeat) continue;
+      const key = promptKey(item.prompt);
+      if (!key || seen.has(key)) continue;
       seen.add(key);
-      pool[i].used = true;
-      pool[i].__usedBy = type;
-      picked.push(pool[i]);
+      item.used = true;
+      picked.push(item);
       taken++;
     }
     return taken;
   };
-  const got = {};
-  for (const t of order) got[t] = take(t, wanted[t], true);
-  // Borrow from other pools when a question type has too few source sentences.
-  let deficit = 0;
-  for (const t of order) deficit += Math.max(0, wanted[t] - got[t]);
-  for (const t of order) {
-    if (deficit <= 0) break;
-    const extra = take(t, deficit, false);
-    deficit -= extra;
+  // Use new questions first. Reuse old questions only if the material runs out.
+  for (const allowRepeat of [false, true]) {
+    for (const t of order) {
+      const need = Math.max(0, wanted[t] - picked.filter((p) => p.type === t).length);
+      if (need) take(t, need, allowRepeat);
+    }
   }
-  const questions = shuffled(picked).map(({ used, __usedBy, ...q }) => (practical ? toPracticalQuestion(q) : q));
+  const questions = shuffled(picked).map(({ used, __repeat, ...q }) => (practical ? toPracticalQuestion(q) : q));
   if (!questions.length) {
     const err = new Error('The built-in engine could not create questions from this material. Try a longer document or add an AI key for richer questions.');
     err.status = 422;

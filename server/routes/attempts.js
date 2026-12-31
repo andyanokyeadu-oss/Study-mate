@@ -43,8 +43,8 @@ async function finalizeAttempt(attemptId) {
     let result;
     if (!responded) {
       result = { is_correct: 0, awarded: 0, feedback: qa.deadline_ms && endMs > qa.deadline_ms ? 'Time ran out for this question. It was not answered.' : 'Not answered.' };
-    } else if (qa.deadline_ms && endMs > qa.deadline_ms + GRACE_MS) {
-      // Answered only after the question was already locked out.
+    } else if (qa.deadline_ms && (qa.answered_ms === null || qa.answered_ms === undefined || qa.answered_ms > qa.deadline_ms + GRACE_MS)) {
+      // The saved answer was made only after the question was already locked out.
       result = { is_correct: 0, awarded: 0, feedback: 'Time ran out for this question. The answer could not be accepted.' };
     } else {
       result = await gradeAnswer(
@@ -243,7 +243,7 @@ router.post(
     if (!attempt) throw new HttpError(404, 'Quiz attempt not found.');
     if (attempt.status !== 'active') throw new HttpError(409, 'This quiz is already submitted.', { code: 'SUBMITTED' });
     const now = Date.now();
-    if (attempt.expires_ms && now >= attempt.expires_ms) {
+    if (attempt.expires_ms && now > attempt.expires_ms + GRACE_MS) {
       await finalizeAttempt(attempt.id);
       throw new HttpError(409, 'Time is up. Your quiz was submitted automatically.', { code: 'EXPIRED' });
     }
@@ -263,8 +263,9 @@ router.post(
     }
     const response = String(req.body?.response ?? '').slice(0, 20000);
     const final = req.body?.final === true;
-    db.prepare('UPDATE attempt_answers SET response = ?, time_spent_ms = ?, locked = CASE WHEN ? = 1 THEN 1 ELSE locked END WHERE id = ?').run(
+    db.prepare('UPDATE attempt_answers SET response = ?, answered_ms = ?, time_spent_ms = ?, locked = CASE WHEN ? = 1 THEN 1 ELSE locked END WHERE id = ?').run(
       response,
+      now,
       Math.max(0, now - servedMs),
       final ? 1 : 0,
       qa.id

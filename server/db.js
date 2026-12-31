@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS attempt_answers (
   awarded REAL,
   served_ms INTEGER,
   deadline_ms INTEGER,
+  answered_ms INTEGER,
   locked INTEGER NOT NULL DEFAULT 0,
   time_spent_ms INTEGER NOT NULL DEFAULT 0,
   feedback TEXT
@@ -166,6 +167,12 @@ CREATE INDEX IF NOT EXISTS idx_study_user ON study_messages(user_id, material_id
 const quizCols = db.prepare('PRAGMA table_info(quizzes)').all();
 if (!quizCols.some((c) => c.name === 'mode')) {
   db.exec("ALTER TABLE quizzes ADD COLUMN mode TEXT NOT NULL DEFAULT 'standard'");
+}
+
+// Older databases were made before answer save times were recorded.
+const answerCols = db.prepare('PRAGMA table_info(attempt_answers)').all();
+if (!answerCols.some((c) => c.name === 'answered_ms')) {
+  db.exec('ALTER TABLE attempt_answers ADD COLUMN answered_ms INTEGER');
 }
 
 function tx(fn) {

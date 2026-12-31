@@ -190,7 +190,15 @@ router.post(
     const timer = parseTimeSettings(req.body || {});
     const title = cleanText(req.body?.title, 140) || `${material.title} — ${mode === 'practical' ? 'Practical quiz' : 'Quiz'}`;
 
-    const generated = await generateQuiz({ text: material.text, title, counts, difficulty, userId: uid, mode });
+    // Avoid asking the same questions again from earlier quizzes on this material.
+    const avoid = db
+      .prepare(
+        'SELECT q.prompt FROM questions q JOIN quizzes z ON z.id = q.quiz_id WHERE z.user_id = ? AND z.material_id = ? ORDER BY z.id DESC, q.id ASC LIMIT 300'
+      )
+      .all(uid, material.id)
+      .map((r) => r.prompt);
+
+    const generated = await generateQuiz({ text: material.text, title, counts, difficulty, userId: uid, mode, avoid });
     if (!generated.questions.length) throw new HttpError(422, 'No questions could be created from this material. Try a longer document.');
 
     const quizId = tx(() => {

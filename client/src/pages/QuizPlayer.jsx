@@ -146,7 +146,8 @@ export default function QuizPlayer() {
       setSubmitting(true);
       setConfirmOpen(false);
       try {
-        if (finalQid) await flushAll(finalQid);
+        // Always save the latest answers before marking, so none are lost.
+        await flushAll(finalQid);
         await api(`/attempts/${attemptId}/finish`, { method: 'POST', body: {} });
         goResult();
       } catch (e) {

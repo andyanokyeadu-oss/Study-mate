@@ -305,7 +305,7 @@ function normalizeQuestions(raw) {
   return out;
 }
 
-function aiQuizMessages({ text, title, counts, difficulty, mode = 'standard' }) {
+function aiQuizMessages({ text, title, counts, difficulty, mode = 'standard', avoid = [] }) {
   const total = counts.mcq + counts.fill + counts.numerical + counts.theory;
   const practical = mode === 'practical';
   const sys = `You are an experienced university examiner who writes accurate, fair assessment questions.
@@ -339,7 +339,8 @@ ${typeBlock}
 Rules:
 - Base every question on the material. Do not ask about things the material does not contain.
 - Do not repeat the same idea in two questions.
-- Every question needs a short "explanation" that says why the answer is correct.
+- Use different facts, terms and sections of the material for each question.
+- Every question needs a short "explanation" that says why the answer is correct.${avoid.length ? `\n\nDo NOT repeat or reword these questions that were already asked. Ask about different facts or angles:\n${avoid.map((p) => `- ${p}`).join('\n')}` : ''}
 - JSON schema:
 {"questions":[
  {"type":"mcq","prompt":"...","options":["...","...","...","..."],"answer":"...","explanation":"..."},
@@ -358,9 +359,9 @@ ${text}
   ];
 }
 
-async function aiGenerateQuiz({ text, title, counts, difficulty, userId, provider = null, mode = 'standard' }) {
+async function aiGenerateQuiz({ text, title, counts, difficulty, userId, provider = null, mode = 'standard', avoid = [] }) {
   if (!provider && !getProvider(userId)) return null;
-  const messages = aiQuizMessages({ text, title, counts, difficulty, mode });
+  const messages = aiQuizMessages({ text, title, counts, difficulty, mode, avoid });
   let lastReply = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const msgs =
@@ -375,18 +376,36 @@ async function aiGenerateQuiz({ text, title, counts, difficulty, userId, provide
   return null;
 }
 
-async function generateQuiz({ text, title, counts, difficulty, userId, mode = 'standard' }) {
+function promptKey(p) {
+  return String(p || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+// Walk through the whole material across batches instead of always reading the start.
+function materialSlice(text, size, index) {
+  if (text.length <= size) return text;
+  const chunks = Math.ceil(text.length / size);
+  const start = (index % chunks) * size;
+  return text.slice(start, start + size);
+}
+
+async function generateQuiz({ text, title, counts, difficulty, userId, mode = 'standard', avoid = [] }) {
   let questions = [];
   let engine = 'builtin';
   let aiNote = '';
   const provider = getProvider(userId);
+  const oldPrompts = new Set(avoid.map(promptKey).filter(Boolean));
   const seenPrompts = new Set();
-  const dedupe = (qs) => qs.filter((q) => {
-    const key = String(q.prompt || '').toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!key || seenPrompts.has(key)) return false;
-    seenPrompts.add(key);
-    return true;
-  });
+  const dedupe = (qs, skipOld) =>
+    qs.filter((q) => {
+      const key = promptKey(q.prompt);
+      if (!key || seenPrompts.has(key)) return false;
+      if (skipOld && oldPrompts.has(key)) return false;
+      seenPrompts.add(key);
+      return true;
+    });
   if (provider) {
     const remaining = { mcq: counts.mcq || 0, fill: counts.fill || 0, numerical: counts.numerical || 0, theory: counts.theory || 0 };
     let currentProvider = provider;
@@ -394,6 +413,7 @@ async function generateQuiz({ text, title, counts, difficulty, userId, mode = 's
     let batches = 0;
     let progress = true;
     const BATCH = 8;
+    const startChunk = Math.floor(Math.random() * 1000);
     while (batches < 40 && progress && (remaining.mcq + remaining.fill + remaining.numerical + remaining.theory) > 0) {
       batches++;
       progress = false;
@@ -405,8 +425,13 @@ async function generateQuiz({ text, title, counts, difficulty, userId, mode = 's
       };
       let ai = null;
       try {
-        const sliced = text.slice(0, currentProvider?.type === 'pollinations' ? 12000 : 14000);
-        ai = await aiGenerateQuiz({ text: sliced, title, counts: batchCounts, difficulty, userId, provider: currentProvider, mode });
+        const pollinations = currentProvider?.type === 'pollinations';
+        const sliced = materialSlice(text, pollinations ? 8000 : 14000, startChunk + batches);
+        const recent = [...avoid, ...questions.map((q) => q.prompt)];
+        const avoidForPrompt = recent
+          .slice(-(pollinations ? 10 : 40))
+          .map((p) => String(p).replace(/\s+/g, ' ').slice(0, pollinations ? 90 : 180));
+        ai = await aiGenerateQuiz({ text: sliced, title, counts: batchCounts, difficulty, userId, provider: currentProvider, mode, avoid: avoidForPrompt });
       } catch (err) {
         console.error('[quiz] AI generation failed:', err.message);
         if (currentProvider.source !== 'free' && !triedFree) {
@@ -421,7 +446,7 @@ async function generateQuiz({ text, title, counts, difficulty, userId, mode = 's
       }
       if (ai && ai.questions.length) {
         const trimmed = [];
-        for (const q of dedupe(ai.questions)) {
+        for (const q of dedupe(ai.questions, true)) {
           if (remaining[q.type] > 0) {
             trimmed.push(q);
             remaining[q.type] -= 1;
@@ -446,14 +471,15 @@ async function generateQuiz({ text, title, counts, difficulty, userId, mode = 's
     numerical: Math.max(0, (counts.numerical || 0) - have.numerical),
     theory: Math.max(0, (counts.theory || 0) - have.theory)
   };
+  const builtinAvoid = [...avoid, ...questions.map((q) => q.prompt)];
   if (have.mcq + have.fill + have.numerical + have.theory === 0) {
-    const local = generateLocalQuiz(text, counts, difficulty, mode);
+    const local = generateLocalQuiz(text, counts, difficulty, mode, { avoid: builtinAvoid });
     return { questions: local.questions, engine: 'builtin', aiNote };
   }
   if (missing.mcq + missing.fill + missing.numerical + missing.theory > 0) {
     try {
-      const extra = generateLocalQuiz(text, missing, difficulty, mode);
-      questions = questions.concat(extra.questions);
+      const extra = generateLocalQuiz(text, missing, difficulty, mode, { avoid: builtinAvoid });
+      questions = questions.concat(dedupe(extra.questions, false));
       if (engine === 'ai') engine = 'ai+builtin';
     } catch {
       /* keep what AI gave */

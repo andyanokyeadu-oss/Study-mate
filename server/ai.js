@@ -319,12 +319,12 @@ Each question must:
 
 Question types and exact counts:
 - "mcq": ${counts.mcq} scenario-based multiple-choice questions. Give exactly 4 options. "answer" is the full text of the one best option. Wrong options must be realistic mistakes.
-- "fill": ${counts.fill} practical completion questions. Put "_____" in the prompt where the missing word, value or step is. "answer" is one word or a short phrase (accepted alternatives may be separated by |).
+- "fill": ${counts.fill} practical completion exam questions. Each must test a key step, term, value or safety rule from a real procedure in the material. Put "_____" where the missing item goes. "answer" is the exact item (accepted alternatives separated by |).
 - "numerical": ${counts.numerical} practical calculation questions. Give the data in the scenario. "answer" is a number only (no units). "tolerance" is the accepted absolute error.
 - "theory": ${counts.theory} practical case questions that need a written answer (what would you do, how, and why). "answer" is a complete model answer with clear steps. "explanation" lists the marking points.`
     : `Question types and exact counts:
 - "mcq": ${counts.mcq} multiple-choice questions. Give exactly 4 options. The "answer" must be the full text of the one correct option. Wrong options must be plausible.
-- "fill": ${counts.fill} fill-in-the-blank questions. Put "_____" in the prompt where the word is missing. "answer" is one word or a short phrase (you may give accepted alternatives separated by |).
+- "fill": ${counts.fill} fill-in-the-blank exam questions. Each must test a key concept, definition, formula, unit or procedure from the material (not a random word). Put "_____" where the missing term goes. "answer" is the exact term (accepted alternatives separated by |).
 - "numerical": ${counts.numerical} numerical questions that need a calculation or a value from the material. "answer" is a number only (no units). "tolerance" is the accepted absolute error.
 - "theory": ${counts.theory} theory / short-essay questions. "answer" is a complete model answer. "explanation" lists the marking points.`;
   const user = `Create a ${practical ? 'practical ' : ''}quiz from the student's material below.
@@ -367,7 +367,7 @@ async function aiGenerateQuiz({ text, title, counts, difficulty, userId, provide
       attempt === 0
         ? messages
         : [...messages, { role: 'assistant', content: lastReply || '{}' }, { role: 'user', content: 'Return only valid JSON that follows the schema. No other text.' }];
-    const reply = await chat(msgs, { maxTokens: 4000, temperature: attempt === 0 ? 0.5 : 0.2, userId, provider });
+    const reply = await chat(msgs, { maxTokens: 8000, temperature: attempt === 0 ? 0.5 : 0.2, userId, provider });
     lastReply = reply || '';
     const questions = normalizeQuestions(parseJsonLoose(reply));
     if (questions.length) return { questions: questions, engine: 'ai' };
@@ -375,42 +375,66 @@ async function aiGenerateQuiz({ text, title, counts, difficulty, userId, provide
   return null;
 }
 
-function trimToCounts(questions, counts) {
-  const per = { mcq: counts.mcq || 0, fill: counts.fill || 0, numerical: counts.numerical || 0, theory: counts.theory || 0 };
-  const out = [];
-  for (const q of questions) {
-    if (per[q.type] > 0) {
-      out.push(q);
-      per[q.type] -= 1;
-    }
-  }
-  return out;
-}
-
 async function generateQuiz({ text, title, counts, difficulty, userId, mode = 'standard' }) {
   let questions = [];
   let engine = 'builtin';
   let aiNote = '';
   const provider = getProvider(userId);
+  const seenPrompts = new Set();
+  const dedupe = (qs) => qs.filter((q) => {
+    const key = String(q.prompt || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!key || seenPrompts.has(key)) return false;
+    seenPrompts.add(key);
+    return true;
+  });
   if (provider) {
-    const sliced = text.slice(0, 14000);
-    let ai = null;
-    try {
-      ai = await aiGenerateQuiz({ text: sliced, title, counts, difficulty, userId, provider, mode });
-    } catch (err) {
-      console.error('[quiz] AI generation failed:', err.message);
-      if (provider.source !== 'free') {
-        try {
-          ai = await aiGenerateQuiz({ text: sliced, title, counts, difficulty, userId, provider: freeProvider(), mode });
-        } catch (err2) {
-          console.error('[quiz] free AI fallback failed:', err2.message);
+    const remaining = { mcq: counts.mcq || 0, fill: counts.fill || 0, numerical: counts.numerical || 0, theory: counts.theory || 0 };
+    let currentProvider = provider;
+    let triedFree = false;
+    let batches = 0;
+    let progress = true;
+    const BATCH = 8;
+    while (batches < 40 && progress && (remaining.mcq + remaining.fill + remaining.numerical + remaining.theory) > 0) {
+      batches++;
+      progress = false;
+      const batchCounts = {
+        mcq: Math.min(BATCH, remaining.mcq),
+        fill: Math.min(BATCH, remaining.fill),
+        numerical: Math.min(BATCH, remaining.numerical),
+        theory: Math.min(BATCH, remaining.theory)
+      };
+      let ai = null;
+      try {
+        const sliced = text.slice(0, currentProvider?.type === 'pollinations' ? 12000 : 14000);
+        ai = await aiGenerateQuiz({ text: sliced, title, counts: batchCounts, difficulty, userId, provider: currentProvider, mode });
+      } catch (err) {
+        console.error('[quiz] AI generation failed:', err.message);
+        if (currentProvider.source !== 'free' && !triedFree) {
+          triedFree = true;
+          currentProvider = freeProvider();
+          batches--;
+          progress = true;
+          continue;
         }
+        if (!questions.length) aiNote = `AI service is currently unavailable (${err.message}). The built-in engine made the questions. Add a free API key in Profile → Study engine for AI questions.`;
+        break;
       }
-      if (!(ai && ai.questions.length)) aiNote = `AI service is currently unavailable (${err.message}). The built-in engine made the questions. Add a free API key in Profile → Study engine for AI questions.`;
-    }
-    if (ai && ai.questions.length) {
-      questions = trimToCounts(ai.questions, counts);
-      engine = 'ai';
+      if (ai && ai.questions.length) {
+        const trimmed = [];
+        for (const q of dedupe(ai.questions)) {
+          if (remaining[q.type] > 0) {
+            trimmed.push(q);
+            remaining[q.type] -= 1;
+          }
+        }
+        if (trimmed.length) {
+          questions = questions.concat(trimmed);
+          engine = 'ai';
+          progress = true;
+        }
+      } else {
+        break;
+      }
     }
   }
   // Fill missing counts with the built-in engine.

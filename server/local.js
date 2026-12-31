@@ -66,7 +66,7 @@ function analyze(text) {
     terms.push({ term: display.replace(/['-]+$/, ''), key: lower, freq: count, score: count * Math.log(2 + lower.length) + (capitalized ? 0.4 : 0) });
   }
   terms.sort((a, b) => b.score - a.score || b.freq - a.freq);
-  const topTerms = terms.slice(0, 45);
+  const topTerms = terms.slice(0, 200);
 
   const scoreSentence = (s) => {
     const tokens = (s.match(/[A-Za-z][A-Za-z'-]{2,}/g) || []).map((t) => t.toLowerCase().replace(/'s$/, ''));
@@ -125,6 +125,7 @@ function cleanQuestionText(s) {
   return s.replace(/\s+/g, ' ').trim();
 }
 
+const MAX_POOL = 150;
 const POINTS = { mcq: 1, fill: 1, numerical: 2, theory: 5 };
 
 function buildMcqPool(analysis) {
@@ -144,34 +145,36 @@ function buildMcqPool(analysis) {
   };
 
   // 1) Cloze MCQs: choose the best word to complete the sentence.
-  for (const r of ranked.slice(0, 14)) {
-    if (pool.length >= 10) break;
+  for (const r of ranked) {
+    if (pool.length >= MAX_POOL) break;
     const inSentence = sentenceTerms(r.s, terms);
     if (!inSentence.length) continue;
-    const target = inSentence[0];
-    if (target.term.length < 4) continue;
-    const distractors = pickDistractors(target, r.s);
-    if (distractors.length < 3) continue;
-    const blanked = blankTerm(r.s, target.term);
-    if (!blanked.includes('_____')) continue;
-    const prompt = `Choose the best word or phrase to complete the sentence from your material:\n\n"${blanked}"`;
-    if (used.has(prompt)) continue;
-    used.add(prompt);
-    pool.push({
-      type: 'mcq',
-      prompt: cleanQuestionText(prompt),
-      options: shuffled([target.term, ...distractors]),
-      answer: target.term,
-      explanation: `The complete statement from your material is: "${r.s}"`,
-      points: POINTS.mcq,
-      tolerance: 0
-    });
+    for (const target of inSentence) {
+      if (pool.length >= MAX_POOL) break;
+      if (target.term.length < 4) continue;
+      const distractors = pickDistractors(target, r.s);
+      if (distractors.length < 3) continue;
+      const blanked = blankTerm(r.s, target.term);
+      if (!blanked.includes('_____')) continue;
+      const prompt = `Choose the best word or phrase to complete the sentence from your material:\n\n"${blanked}"`;
+      if (used.has(prompt)) continue;
+      used.add(prompt);
+      pool.push({
+        type: 'mcq',
+        prompt: cleanQuestionText(prompt),
+        options: shuffled([target.term, ...distractors]),
+        answer: target.term,
+        explanation: `The complete statement from your material is: "${r.s}"`,
+        points: POINTS.mcq,
+        tolerance: 0
+      });
+    }
   }
 
   // 2) Definition MCQs: which statement best describes this term?
   const defs = findDefinitions(sentences);
   if (defs.length >= 2) {
-    for (let i = pool.length; i < 12 && defs.length >= 2; i++) {
+    for (let i = pool.length; i < MAX_POOL && pool.length < MAX_POOL && defs.length >= 2; i++) {
       const def = defs[(i * 3) % defs.length];
       const others = defs.filter((d) => d.key !== def.key).map((d) => shorten(d.sentence));
       const wrong = shuffled(others).slice(0, 3);
@@ -197,24 +200,26 @@ function buildFillPool(analysis) {
   const { terms, ranked } = analysis;
   const pool = [];
   const used = new Set();
-  for (const r of ranked.slice(0, 22)) {
-    if (pool.length >= 10) break;
+  for (const r of ranked) {
+    if (pool.length >= MAX_POOL) break;
     const inSentence = sentenceTerms(r.s, terms);
-    const target = inSentence.find((t) => t.term.length >= 4);
-    if (!target) continue;
-    const blanked = blankTerm(r.s, target.term);
-    if (!blanked.includes('_____')) continue;
-    const prompt = `Fill in the blank: "${blanked}"`;
-    if (used.has(prompt)) continue;
-    used.add(prompt);
-    pool.push({
-      type: 'fill',
-      prompt: cleanQuestionText(prompt),
-      answer: target.term,
-      explanation: `The complete statement from your material is: "${r.s}"`,
-      points: POINTS.fill,
-      tolerance: 0
-    });
+    for (const target of inSentence) {
+      if (pool.length >= MAX_POOL) break;
+      if (target.term.length < 4) continue;
+      const blanked = blankTerm(r.s, target.term);
+      if (!blanked.includes('_____')) continue;
+      const prompt = `Complete the missing key term in this statement from your material:\n\n"${blanked}"`;
+      if (used.has(prompt)) continue;
+      used.add(prompt);
+      pool.push({
+        type: 'fill',
+        prompt: cleanQuestionText(prompt),
+        answer: target.term,
+        explanation: `The complete statement from your material is: "${r.s}"`,
+        points: POINTS.fill,
+        tolerance: 0
+      });
+    }
   }
   return shuffled(pool);
 }
@@ -225,7 +230,7 @@ function buildNumericalPool(analysis) {
   const used = new Set();
   const skipBefore = /\b(figure|fig|table|chapter|unit|slide|page|section|equation|eq|model|week|part|no|level|year|grade)\s*\.?\s*$/i;
   for (const sentence of sentences) {
-    if (pool.length >= 8) break;
+    if (pool.length >= MAX_POOL) break;
     if (/^(slide|week|chapter)\b/i.test(sentence)) continue;
     const re = /(?<![\w.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(\s*%|\s*percent)?/g;
     let m;
@@ -248,7 +253,6 @@ function buildNumericalPool(analysis) {
         points: POINTS.numerical,
         tolerance: numeric.includes('.') ? 0.01 : 0
       });
-      break;
     }
   }
   return shuffled(pool);
@@ -259,9 +263,9 @@ function buildTheoryPool(analysis, difficulty) {
   const pool = [];
   const used = new Set();
   const hard = difficulty === 'hard';
-  const termList = terms.slice(0, 10);
+  const termList = terms;
   for (const t of termList) {
-    if (pool.length >= 8) break;
+    if (pool.length >= MAX_POOL) break;
     if (t.term.length < 4) continue;
     const related = sentences
       .filter((s) => mentions(s, t.term))
@@ -305,9 +309,9 @@ function buildPracticalTheoryPool(analysis, difficulty) {
   const pool = [];
   const used = new Set();
   const hard = difficulty === 'hard';
-  const termList = terms.slice(0, 10);
+  const termList = terms;
   for (const t of termList) {
-    if (pool.length >= 8) break;
+    if (pool.length >= MAX_POOL) break;
     if (t.term.length < 4) continue;
     const related = sentences
       .filter((s) => mentions(s, t.term))
@@ -348,7 +352,7 @@ function buildPracticalTheoryPool(analysis, difficulty) {
 
 function toPracticalQuestion(q) {
   if (q.type === 'mcq') return { ...q, prompt: `Practical task: ${q.prompt}` };
-  if (q.type === 'fill') return { ...q, prompt: q.prompt.replace(/^Fill in the blank:\s*/i, 'Practical task: Complete the missing term or step from this procedure: ') };
+  if (q.type === 'fill') return { ...q, prompt: q.prompt.replace(/^Complete the missing key term in this statement from your material:\s*/i, 'Practical task: Complete the missing term or step from this procedure: ') };
   if (q.type === 'numerical') return { ...q, prompt: q.prompt.replace(/^Find the missing value from your material:\s*/i, 'Practical task: You must find the missing value to finish this procedure. Work it out from your material: ') };
   return q;
 }
@@ -373,10 +377,10 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'medium', mode = 'sta
     throw err;
   }
   const wanted = {
-    mcq: Math.max(0, Math.min(150, Number(counts.mcq) || 0)),
-    fill: Math.max(0, Math.min(150, Number(counts.fill) || 0)),
-    numerical: Math.max(0, Math.min(150, Number(counts.numerical) || 0)),
-    theory: Math.max(0, Math.min(150, Number(counts.theory) || 0))
+    mcq: Math.max(0, Math.min(MAX_POOL, Number(counts.mcq) || 0)),
+    fill: Math.max(0, Math.min(MAX_POOL, Number(counts.fill) || 0)),
+    numerical: Math.max(0, Math.min(MAX_POOL, Number(counts.numerical) || 0)),
+    theory: Math.max(0, Math.min(MAX_POOL, Number(counts.theory) || 0))
   };
   const total = wanted.mcq + wanted.fill + wanted.numerical + wanted.theory;
   if (total < 1) throw Object.assign(new Error('Choose at least one question to generate.'), { status: 400 });

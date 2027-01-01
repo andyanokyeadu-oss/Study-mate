@@ -14,7 +14,7 @@ const STOP = new Set(
 );
 
 const NON_TERM = new Set(
-  `place takes take occur occurs produce produces increase increases decrease allow allows absorbs absorb reflects reflect fixes fix converts convert formed form called used uses use shown show given give known made make means mean found find following include includes process processes calculated calculate record recorded measured measure result results value values level levels based show shows state states contain contains depends depend affect affects change changes different similar controls control determines determine divided produces represents equal material materials method methods example examples figure table problem solution case study topic section part type types way ways test tests experiment experiments difference member members side sides point points newton newtons pascal pascals joule joules watt watts metre metres meter meters kelvin kelvins unit units`.split(
+  `place takes take occur occurs produce produces increase increases decrease allow allows absorbs absorb reflects reflect fixes fix converts convert formed form called used uses use shown show given give known made make means mean found find following include includes process processes calculated calculate record recorded measured measure result results value values level levels based show shows state states contain contains depends depend affect affects change changes different similar controls control determines determine divided produces represents equal material materials method methods example examples figure table problem solution case study topic section part type types way ways test tests experiment experiments difference member members side sides point points newton newtons pascal pascals joule joules watt watts metre metres meter meters kelvin kelvins unit units written normal compressive cross-sectional water-cement reading`.split(
     /\s+/
   )
 );
@@ -438,7 +438,7 @@ function chunkSentences(sentences, size) {
   return out;
 }
 
-const KNOWLEDGE_VERSION = 3;
+const KNOWLEDGE_VERSION = 4;
 
 function buildKnowledge(text, opts = {}) {
   const raw = String(text || '');

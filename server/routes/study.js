@@ -5,6 +5,7 @@ const { requireAuth } = require('../auth');
 const { studyAnswer, generateQuiz, providerInfo } = require('../ai');
 const { TYPES, normalizeDifficulty } = require('../exam');
 const { pickRelevantContext, materialOutline } = require('../material');
+const { getKnowledge } = require('../knowledge');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -196,7 +197,7 @@ router.post(
     }
     const counts = {};
     for (const t of TYPES) counts[t] = Math.max(0, Math.min(150, Math.round(Number(req.body?.counts?.[t]) || 0)));
-    const total = counts.mcq + counts.fill + counts.numerical + counts.theory;
+    const total = TYPES.reduce((n, t) => n + counts[t], 0);
     if (total < 1) throw new HttpError(400, 'Choose at least one question to generate.');
     if (total > 150) throw new HttpError(400, 'A quiz can have at most 150 questions.');
     const difficulty = normalizeDifficulty(req.body?.difficulty);
@@ -213,7 +214,9 @@ router.post(
       .all(uid, material.id)
       .map((r) => ({ prompt: r.prompt, concept: r.concept || '' }));
 
-    const generated = await generateQuiz({ text: material.text, title, counts, difficulty, userId: uid, mode, avoid });
+    // Structured knowledge base for the material: cached by content fingerprint.
+    const kb = getKnowledge(material.id, material.text, uid);
+    const generated = await generateQuiz({ text: material.text, title, counts, difficulty, userId: uid, mode, avoid, materialInfo: { ...kb, knowledge: kb } });
     if (!generated.questions.length) throw new HttpError(422, 'No questions could be created from this material. Try a longer document.');
 
     const quizId = tx(() => {

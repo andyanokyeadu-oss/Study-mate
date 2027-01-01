@@ -168,6 +168,28 @@ CREATE INDEX IF NOT EXISTS idx_attempts_user ON attempts(user_id);
 CREATE INDEX IF NOT EXISTS idx_attempts_quiz ON attempts(quiz_id);
 CREATE INDEX IF NOT EXISTS idx_attempt_answers_attempt ON attempt_answers(attempt_id);
 CREATE INDEX IF NOT EXISTS idx_study_user ON study_messages(user_id, material_id, course_id);
+
+CREATE TABLE IF NOT EXISTS material_knowledge (
+  material_id INTEGER PRIMARY KEY REFERENCES materials(id) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL DEFAULT '',
+  data TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS question_bank (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT '',
+  difficulty TEXT NOT NULL DEFAULT '',
+  prompt_key TEXT NOT NULL,
+  concept TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL DEFAULT '',
+  answer TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT '',
+  UNIQUE(material_id, prompt_key)
+);
+CREATE INDEX IF NOT EXISTS idx_bank_material ON question_bank(material_id);
 `);
 
 // Older databases were made before quiz modes existed.

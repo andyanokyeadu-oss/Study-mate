@@ -230,10 +230,18 @@ function parseScheme(qa) {
     .filter((it) => it.point && it.marks > 0);
 }
 
+// Words that describe how marks are awarded, not subject content. They must
+// not lower a student's score when the marking point is checked.
+const MARK_FRAME = new Set(
+  `relevant principle concept identified accurate explanation analysis working sound reasoning application scenario correct values reasons justified conclusion answer definition statement fact process detail second example clear complete critical factors limitations supported argument evaluation implication clearly precise wording correct correctly explain term idea score point marks describe described discuss state stated gives give using used shown show from with that this these those have has been being into about also only very much more most some such than then them their there they what when which while will with your you`.split(
+    /\s+/
+  )
+);
+
 // Score one marking point by how many of its key ideas appear in the answer.
 function pointCoverage(pointText, normResp) {
   const tokens = (String(pointText || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').match(/[a-z][a-z0-9]{3,}/g) || [])
-    .filter((w) => !STOP.has(w) && w.length >= 4)
+    .filter((w) => !STOP.has(w) && !MARK_FRAME.has(w) && w.length >= 4)
     .map((w) => w.replace(/'s$/, ''));
   const unique = [...new Set(tokens)];
   if (!unique.length) return { ratio: 0, matched: 0, total: 0, missing: [] };

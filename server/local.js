@@ -360,8 +360,8 @@ function buildMcqPool(kb, level) {
       if (opts.length < 3) continue;
       const correct = String(knowledge.roundSig(value, 4));
       const basePrompt = String(n.prompt)
-        .replace(/Show your working[^.]*\.?/gi, '')
-        .replace(/Give your answer to 3 significant figures[^.]*\.?/gi, '')
+        .replace(/Show (?:your working|all steps|each step)[^.]*\.?/gi, '')
+        .replace(/Give your answer[^.]*\.?/gi, '')
         .trim();
       const prompt = `${basePrompt} Select the correct value.`;
       pool.push({
@@ -1107,6 +1107,8 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'intermediate', mode 
       q.__repeat = avoidPromptKeys.has(key) || (ck && avoidConceptKeys.has(ck));
       q.__similar = !q.__repeat && avoidUnlabelledPrompts.some((p) => similarPrompts(q.prompt, p));
       q.__type = q.type;
+      // Do not ask two percentage questions on the same value in one quiz.
+      if (ck.startsWith('percent:')) q.__group = ck.split(':').slice(0, 2).join(':');
     }
   }
 
@@ -1114,6 +1116,7 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'intermediate', mode 
   const seenPrompt = new Set();
   const seenConcept = new Set();
   const termUses = new Map();
+  const groupUses = new Map();
   const termCap = Math.max(2, Math.ceil(total / 6));
   const canTake = (q, allowRepeat) => {
     const key = promptKey(q.prompt);
@@ -1124,6 +1127,7 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'intermediate', mode 
     if (ck && seenConcept.has(ck)) return false;
     const term = promptKey(q.__term || '');
     if (term && (termUses.get(term) || 0) >= termCap) return false;
+    if (q.__group && groupUses.has(q.__group)) return false;
     return true;
   };
   const take = (type, n, allowRepeat) => {
@@ -1139,6 +1143,7 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'intermediate', mode 
       if (ck) seenConcept.add(ck);
       const term = promptKey(q.__term || '');
       if (term) termUses.set(term, (termUses.get(term) || 0) + 1);
+      if (q.__group) groupUses.set(q.__group, true);
       picked.push(q);
       taken++;
     }

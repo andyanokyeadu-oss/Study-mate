@@ -430,7 +430,15 @@ function buildTrueFalsePool(kb, level) {
       const src = def.sentence;
       const topic = kb.sentenceTopic?.[src] ?? 0;
       add(`True or false: ${src}`, 'True', `Your material states: "${src}"`, `${def.term} definition`, src, topic, def.term);
-      const other = defs.find((d) => d.key !== def.key && !mentions(src, d.term) && d.term.length >= 4);
+      // Only swap the subject of simple noun definitions ("X is a/the ...").
+      // Formula or process statements ("X is written as ...", "X is calculated from ...")
+      // become nonsense when their subject is swapped.
+      const isSimpleDef = (d) =>
+        new RegExp(`^\\s*(?:the\\s+|a\\s+|an\\s+)?${escapeRegExp(d.term)}\\s+(?:is|are)\\s+(?:a|an|the)\\s+`, 'i').test(d.sentence);
+      const simpleDef = isSimpleDef(def);
+      const other = simpleDef
+        ? defs.find((d) => d.key !== def.key && !mentions(src, d.term) && d.term.length >= 4 && isSimpleDef(d))
+        : null;
       if (other) {
         const swapped = src.replace(new RegExp(`\\b${escapeRegExp(def.term)}\\b`, 'i'), other.term);
         if (swapped !== src) {
@@ -469,26 +477,9 @@ function buildTrueFalsePool(kb, level) {
       add(`True or false: ${s}`, 'True', `Your material states: "${s}"`, `${term || 'material'} statement`, s, topic, term);
     }
 
-    // False by swapping one term for another term from the material.
-    if (termsIn.length) {
-      const target = termsIn[0];
-      const other = kb.terms.find((t) => t.key !== target.key && !mentions(s, t.term) && t.term.length >= 4 && t.topic === target.topic) ||
-        kb.terms.find((t) => t.key !== target.key && !mentions(s, t.term) && t.term.length >= 4);
-      if (other) {
-        const swapped = s.replace(new RegExp(`\\b${escapeRegExp(target.term)}\\b`, 'i'), other.term);
-        if (swapped !== s) {
-          add(
-            `True or false: ${swapped}`,
-            'False',
-            `The statement is false. Your material says: "${s}"`,
-            `${target.term} statement`,
-            s,
-            topic,
-            target.term
-          );
-        }
-      }
-    }
+    // Term swaps are done only for definition subjects above. Swapping a term
+    // inside an arbitrary sentence can produce nonsense phrases such as
+    // "axial foresight" or "Hooke's law cube".
 
     // False by reversing a relationship word.
     for (const [a, b] of ANTONYMS) {
@@ -1104,7 +1095,9 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'intermediate', mode 
     for (const q of pools[t]) {
       const key = promptKey(q.prompt);
       const ck = q.concept ? conceptKey(q.concept) : '';
-      q.__repeat = avoidPromptKeys.has(key) || (ck && avoidConceptKeys.has(ck));
+      // True/false concept labels are coarse (for example "rate statement"), so
+      // avoid repeats by prompt and let selection pick a different statement.
+      q.__repeat = avoidPromptKeys.has(key) || (q.type !== 'truefalse' && ck && avoidConceptKeys.has(ck));
       q.__similar = !q.__repeat && avoidUnlabelledPrompts.some((p) => similarPrompts(q.prompt, p));
       q.__type = q.type;
       // Do not ask two percentage questions on the same value in one quiz.
@@ -1328,6 +1321,7 @@ module.exports = {
   analyze,
   topSentences,
   findDefinitions,
+  buildTrueFalsePool,
   generateLocalQuiz,
   localStudyAnswer,
   summarizeLocal,

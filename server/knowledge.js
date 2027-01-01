@@ -14,7 +14,7 @@ const STOP = new Set(
 );
 
 const NON_TERM = new Set(
-  `place takes take occur occurs produce produces increase increases decrease allow allows absorbs absorb reflects reflect fixes fix converts convert formed form called used uses use shown show given give known made make means mean found find following include includes process processes calculated calculate record recorded measured measure result results value values level levels based show shows state states contain contains depends depend affect affects change changes different similar controls control determines determine divided produces represents equal material materials method methods example examples figure table problem solution case study topic section part type types way ways test tests experiment experiments difference member members side sides point points`.split(
+  `place takes take occur occurs produce produces increase increases decrease allow allows absorbs absorb reflects reflect fixes fix converts convert formed form called used uses use shown show given give known made make means mean found find following include includes process processes calculated calculate record recorded measured measure result results value values level levels based show shows state states contain contains depends depend affect affects change changes different similar controls control determines determine divided produces represents equal material materials method methods example examples figure table problem solution case study topic section part type types way ways test tests experiment experiments difference member members side sides point points newton newtons pascal pascals joule joules watt watts metre metres meter meters kelvin kelvins`.split(
     /\s+/
   )
 );
@@ -438,6 +438,8 @@ function chunkSentences(sentences, size) {
   return out;
 }
 
+const KNOWLEDGE_VERSION = 2;
+
 function buildKnowledge(text, opts = {}) {
   const raw = String(text || '');
   const info = analyzeMaterial(raw);
@@ -537,7 +539,7 @@ function buildKnowledge(text, opts = {}) {
   }
 
   return {
-    version: 1,
+    version: KNOWLEDGE_VERSION,
     materialId: opts.materialId || null,
     subject: info.subject || 'general academic subject',
     level: info.level || 'undergraduate',
@@ -580,9 +582,12 @@ function getKnowledge(materialId, text, userId = null) {
       const row = db.prepare('SELECT fingerprint, data FROM material_knowledge WHERE material_id = ?').get(materialId);
       if (row && row.fingerprint === fp) {
         const data = JSON.parse(row.data);
-        data.materialId = materialId;
-        if (userId) data.userId = userId;
-        return data;
+        // Rebuild when the knowledge-base format has changed.
+        if (data.version === KNOWLEDGE_VERSION) {
+          data.materialId = materialId;
+          if (userId) data.userId = userId;
+          return data;
+        }
       }
     } catch {
       /* fall through and build again */

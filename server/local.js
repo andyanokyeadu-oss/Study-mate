@@ -191,18 +191,22 @@ function fieldOf(kb) {
 }
 
 function scenarioContext(kb, field, term, index = 0) {
-  const hay = field.hay || '';
-  const civilBits = [
-    ['beam', 'A site engineer is checking a reinforced concrete beam under a working load'],
-    ['concrete', 'A materials technician is testing a concrete cube sample in the laboratory'],
-    ['survey', 'A survey team is reducing level readings from a field traverse'],
-    ['soil', 'A geotechnical engineer is assessing a soil sample before foundation design'],
-    ['steel', 'A structural engineer is checking a steel member for stress and deformation'],
-    ['pipeline', 'A water engineer is checking flow in a pipeline']
-  ];
   if (field.civil) {
-    const hit = civilBits.find(([w]) => hay.includes(w));
-    if (hit) return `${hit[1]}, and the result depends on "${term.term}"`;
+    // Match the scenario to the term and its own sentences, not only to the subject.
+    const own = kb.sentences.filter((s) => mentions(s, term.term)).slice(0, 3).join(' ').toLowerCase();
+    const t = String(term.term || '').toLowerCase();
+    if (/\b(backsight|foresight|traverse|levelling|level instrument|benchmark|datum|staff|reduced level)\b/.test(`${t} ${own}`)) {
+      return `A survey team is reducing field readings from a level traverse, and the result depends on "${term.term}"`;
+    }
+    if (/\b(concrete|cement|aggregate|cube|water-cement|curing|workability|mix design)\b/.test(`${t} ${own}`)) {
+      return `A materials technician is testing a concrete sample in the laboratory, and the result depends on "${term.term}"`;
+    }
+    if (/\b(beam|steel|stress|strain|modulus|load|spring|density|pressure|force)\b/.test(`${t} ${own}`)) {
+      return `A structural engineer is checking a steel member under load, and the result depends on "${term.term}"`;
+    }
+    if (/\b(soil|foundation|geotechnical|shear)\b/.test(`${t} ${own}`)) {
+      return `A geotechnical engineer is assessing a soil sample before foundation design, and the result depends on "${term.term}"`;
+    }
   }
   const generic = [
     `A final-year student is preparing a laboratory report on "${term.term}" and must explain the evidence`,
@@ -653,6 +657,9 @@ function buildTheoryPool(kb, level, practical) {
     if (term.term.length < 4) return;
     const support = [...supportForTerm(kb, term), ...extraSupport].filter(Boolean).slice(0, 4);
     if (!support.length) return;
+    // Higher-level written questions need at least two evidence points from the
+    // material so the marking scheme can test more than one idea.
+    if (LEVEL_INDEX[level] >= 2 && support.length < 2) return;
     const scheme = buildScheme(term, support, criteriaFor(), total);
     const model = [...support];
     if (extraTerms.length) model.push(...extraTerms.map((t) => supportForTerm(kb, t)[0] || '').filter(Boolean));
@@ -908,6 +915,7 @@ function buildCasePool(kb, level, practical) {
     if (pool.length >= MAX_POOL) break;
     const support = supportForTerm(kb, term);
     if (!support.length) continue;
+    if (LEVEL_INDEX[level] >= 2 && support.length < 2) continue;
     const topicName = topicTitle(kb, term.topic ?? 0);
     const related = relatedTerms(kb, term, 1)[0];
     const scheme = buildScheme(term, support, criteriaFor(), total);

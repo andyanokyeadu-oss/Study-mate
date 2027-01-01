@@ -438,7 +438,7 @@ function chunkSentences(sentences, size) {
   return out;
 }
 
-const KNOWLEDGE_VERSION = 2;
+const KNOWLEDGE_VERSION = 3;
 
 function buildKnowledge(text, opts = {}) {
   const raw = String(text || '');

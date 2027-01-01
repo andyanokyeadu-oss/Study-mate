@@ -1,28 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, cls, formatDate, formatDuration, scoreTone, timerLabel, TYPE_META } from '../api.js';
+import { api, cls, difficultyLabel, DIFFICULTY_META, formatDate, formatDuration, scoreTone, timerLabel, TYPE_META } from '../api.js';
 import { Icon } from '../components/Icons.jsx';
 import { Alert, EmptyState, Field, Modal, PageLoader, Spinner, Stepper } from '../components/UI.jsx';
 import { useToast } from '../App.jsx';
 
 const SECOND_CHIPS = [15, 30, 45, 60, 90, 120];
 const MINUTE_CHIPS = [5, 10, 15, 20, 30, 45];
-const TYPES = ['mcq', 'fill', 'numerical', 'theory'];
+const TYPES = ['mcq', 'truefalse', 'fill', 'numerical', 'theory', 'case'];
 const TYPE_HINTS = {
-  mcq: 'Choose the correct option',
-  fill: 'Type the missing word or phrase',
-  numerical: 'Work out a number',
-  theory: 'Written answer, marked with feedback'
+  mcq: 'Choose the one correct option',
+  truefalse: 'Decide if a statement is true or false',
+  fill: 'Type the missing word, term or value',
+  numerical: 'Work out a number and show your method',
+  theory: 'Written answer, marked against a marking scheme',
+  case: 'Analyse a realistic scenario and justify your answer'
 };
 const PRACTICAL_HINTS = {
   mcq: 'Real situation: pick the best action or option',
+  truefalse: 'Judge a real statement about a procedure or safety rule',
   fill: 'Complete the missing step or term in a task',
   numerical: 'Work out a value from a real situation',
-  theory: 'Case question: what would you do, and why'
+  theory: 'Case question: what would you do, and why',
+  case: 'Full case study: analyse, apply and recommend'
 };
 const MODE_DEFAULTS = {
-  standard: { mcq: 5, fill: 2, numerical: 1, theory: 1 },
-  practical: { mcq: 2, fill: 0, numerical: 2, theory: 2 }
+  standard: { mcq: 4, truefalse: 2, fill: 2, numerical: 1, theory: 1, case: 0 },
+  practical: { mcq: 2, truefalse: 1, fill: 0, numerical: 2, theory: 1, case: 1 }
 };
 
 function TimerPicker({ value, onChange, compact = false }) {
@@ -110,7 +114,7 @@ export function QuizzesPage() {
       materialId: materialId ? String(materialId) : '',
       title: '',
       mode: 'standard',
-      difficulty: 'medium',
+      difficulty: 'intermediate',
       counts: { ...MODE_DEFAULTS.standard },
       timer: { timer_mode: 'none', per_question_seconds: 60, total_minutes: 15 }
     });
@@ -214,7 +218,7 @@ export function QuizzesPage() {
             <div className="card quiz-card" key={q.id}>
               <div className="wrap" style={{ gap: 6 }}>
                 {q.course_code ? <span className="badge" style={{ background: `${q.course_color}1a`, color: q.course_color }}>{q.course_code}</span> : null}
-                <span className="badge badge-outline">{q.difficulty[0].toUpperCase() + q.difficulty.slice(1)}</span>
+                <span className="badge badge-outline">{difficultyLabel(q.difficulty)}</span>
                 {q.mode === 'practical' ? <span className="badge badge-outline">Practical</span> : null}
                 <span className="badge badge-brand"><Icon name="timer" size={12} /> {timerLabel(q)}</span>
                 {q.engine !== 'builtin' ? <span className="badge badge-ai">AI made</span> : null}
@@ -292,11 +296,14 @@ export function QuizzesPage() {
 
             <div>
               <div className="field-label" style={{ marginBottom: 6 }}>Difficulty</div>
-              <div className="seg">
-                {[['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard · exam level']].map(([v, l]) => (
-                  <button type="button" key={v} className={builder.difficulty === v ? 'active' : ''} onClick={() => setBuilder({ ...builder, difficulty: v })}>{l}</button>
+              <div className="seg seg-wrap">
+                {Object.entries(DIFFICULTY_META).map(([v, m]) => (
+                  <button type="button" key={v} className={builder.difficulty === v ? 'active' : ''} onClick={() => setBuilder({ ...builder, difficulty: v })}>{m.label}</button>
                 ))}
               </div>
+              <p className="small muted" style={{ marginTop: 8 }}>
+                <strong>{DIFFICULTY_META[builder.difficulty]?.label}:</strong> {DIFFICULTY_META[builder.difficulty]?.hint}. Each level changes what the questions ask you to do, not only their topic.
+              </p>
             </div>
 
             <div>
@@ -423,7 +430,7 @@ export function QuizDetailPage() {
         <div>
           <h2>{quiz.title}</h2>
           <p>
-            {quiz.mode === 'practical' ? 'Practical quiz · ' : ''}{quiz.material_title ? `From "${quiz.material_title}" · ` : ''}{questions.length} question{questions.length === 1 ? '' : 's'} · {quiz.difficulty} level
+            {quiz.mode === 'practical' ? 'Practical quiz · ' : ''}{quiz.material_title ? `From "${quiz.material_title}" · ` : ''}{questions.length} question{questions.length === 1 ? '' : 's'} · {difficultyLabel(quiz.difficulty)} level
             {quiz.attempt_count ? ` · best ${Math.round(quiz.best_pct)}%` : ''}
           </p>
         </div>

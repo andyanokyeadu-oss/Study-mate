@@ -479,6 +479,13 @@ details > summary::-webkit-details-marker { display: none; }
 .markdown hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .markdown em { color: var(--muted); font-size: 0.86em; }
 .markdown strong { font-weight: 700; }
+.markdown .md-table-wrap { overflow-x: auto; margin: 8px 0 12px; border: 1px solid var(--line-2); border-radius: 10px; }
+.markdown .md-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.markdown .md-table th { text-align: left; background: #f6f7fb; font-weight: 700; color: var(--ink-2); padding: 7px 10px; border-bottom: 1px solid var(--line-2); }
+.markdown .md-table td { padding: 7px 10px; border-top: 1px solid var(--line-2); vertical-align: top; }
+.markdown .md-math { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #f5f7ff; border: 1px solid #e3e8ff; border-radius: 6px; padding: 0 5px; font-size: 0.88em; white-space: nowrap; }
+.answer-box .markdown { font-size: inherit; margin-top: 4px; }
+.answer-box .markdown .md-table-wrap { background: #fff; }
 
 /* ---------- Charts ---------- */
 .ring { position: relative; display: grid; place-items: center; flex: none; }

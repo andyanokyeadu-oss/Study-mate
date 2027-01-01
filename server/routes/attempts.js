@@ -3,6 +3,7 @@ const { db, tx } = require('../db');
 const { wrap, nowIso, toId, HttpError } = require('../util');
 const { requireAuth } = require('../auth');
 const { gradeAnswer } = require('../grade');
+const { normalizeDifficulty } = require('../exam');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -48,7 +49,17 @@ async function finalizeAttempt(attemptId) {
       result = { is_correct: 0, awarded: 0, feedback: 'Time ran out for this question. The answer could not be accepted.' };
     } else {
       result = await gradeAnswer(
-        { id: qa.id, type: qa.type, prompt: qa.prompt, correct_answer: qa.correct_answer, points: qa.points, tolerance: qa.tolerance },
+        {
+          id: qa.id,
+          type: qa.type,
+          prompt: qa.prompt,
+          options: qa.options,
+          correct_answer: qa.correct_answer,
+          answer_key: qa.answer_key,
+          scheme: qa.scheme,
+          points: qa.points,
+          tolerance: qa.tolerance
+        },
         qa.response,
         attempt.user_id
       );
@@ -81,7 +92,7 @@ function buildResult(attempt) {
     quiz: {
       id: quiz.id,
       title: quiz.title,
-      difficulty: quiz.difficulty,
+      difficulty: normalizeDifficulty(quiz.difficulty),
       mode: quiz.mode === 'practical' ? 'practical' : 'standard',
       timer_mode: quiz.timer_mode,
       per_question_seconds: quiz.per_question_seconds,
@@ -103,6 +114,8 @@ function buildResult(attempt) {
       options: parseJson(r.options),
       response: r.response,
       correct_answer: r.correct_answer,
+      answer_key: r.answer_key || '',
+      scheme: parseJson(r.scheme) || null,
       explanation: r.explanation,
       feedback: r.feedback || '',
       is_correct: r.is_correct === null || r.is_correct === undefined ? null : !!r.is_correct,
@@ -138,11 +151,21 @@ router.post(
         .run(quiz.id, uid, nowIso(), now, quiz.timer_mode === 'total' ? now + Number(quiz.total_seconds) * 1000 : null, 'active');
       const id = Number(info.lastInsertRowid);
       const ins = db.prepare(
-        'INSERT INTO attempt_answers (attempt_id, question_id, idx, type, prompt, options, correct_answer, explanation, points, tolerance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO attempt_answers (attempt_id, question_id, idx, type, prompt, options, correct_answer, answer_key, explanation, points, tolerance, scheme, concept) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
       let max = 0;
       for (const q of questions) {
-        ins.run(id, q.id, q.idx, q.type, q.prompt, q.options, q.answer, q.explanation, Number(q.points) || 1, Number(q.tolerance) || 0);
+        let key = q.answer_key || '';
+        if (!key && q.options) {
+          try {
+            const opts = JSON.parse(q.options);
+            const i = Array.isArray(opts) ? opts.findIndex((o) => String(o).trim().toLowerCase() === String(q.answer).trim().toLowerCase()) : -1;
+            if (i >= 0) key = String.fromCharCode(65 + i);
+          } catch {
+            /* keep empty key */
+          }
+        }
+        ins.run(id, q.id, q.idx, q.type, q.prompt, q.options, q.answer, key, q.explanation, Number(q.points) || 1, Number(q.tolerance) || 0, q.scheme || '', q.concept || '');
         max += Number(q.points) || 0;
       }
       db.prepare('UPDATE attempts SET max_score = ? WHERE id = ?').run(max, id);

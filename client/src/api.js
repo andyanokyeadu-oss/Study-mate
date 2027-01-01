@@ -89,10 +89,25 @@ export function timerLabel(quiz) {
 
 export const TYPE_META = {
   mcq: { label: 'Multiple choice', short: 'MCQ' },
+  truefalse: { label: 'True or false', short: 'True/False' },
   fill: { label: 'Fill in the blank', short: 'Fill blank' },
   numerical: { label: 'Numerical', short: 'Numerical' },
-  theory: { label: 'Theory', short: 'Theory' }
+  theory: { label: 'Theory', short: 'Theory' },
+  case: { label: 'Case study', short: 'Case study' }
 };
+
+export const DIFFICULTY_META = {
+  easy: { label: 'Easy', hint: 'Fundamental knowledge and basic understanding' },
+  intermediate: { label: 'Intermediate', hint: 'Explanations, comparisons and straightforward applications' },
+  difficult: { label: 'Difficult', hint: 'Advanced applications, analysis and calculations' },
+  expert: { label: 'Expert', hint: 'Complex problem-solving, critical thinking and advanced university exam questions' }
+};
+
+export function difficultyLabel(value) {
+  const v = String(value || '').toLowerCase();
+  const key = v === 'medium' ? 'intermediate' : v === 'hard' ? 'difficult' : v;
+  return (DIFFICULTY_META[key] || DIFFICULTY_META.intermediate).label;
+}
 
 export const KIND_META = {
   pdf: { label: 'PDF', tone: 'pdf' },

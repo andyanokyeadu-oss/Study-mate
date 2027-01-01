@@ -3,11 +3,22 @@ const { db, tx } = require('../db');
 const { wrap, nowIso, cleanText, toId, HttpError, parseTimeSettings } = require('../util');
 const { requireAuth } = require('../auth');
 const { studyAnswer, generateQuiz, providerInfo } = require('../ai');
+const { TYPES, normalizeDifficulty } = require('../exam');
+const { pickRelevantContext, materialOutline } = require('../material');
 
 const router = express.Router();
 router.use(requireAuth);
 
-const TYPES = ['mcq', 'fill', 'numerical', 'theory'];
+function optionsLetter(optionsJson, answer) {
+  try {
+    const options = JSON.parse(optionsJson || '[]');
+    if (!Array.isArray(options)) return '';
+    const idx = options.findIndex((o) => String(o).trim().toLowerCase() === String(answer).trim().toLowerCase());
+    return idx >= 0 ? String.fromCharCode(65 + idx) : '';
+  } catch {
+    return '';
+  }
+}
 
 function parseJson(text) {
   if (!text) return null;
@@ -45,7 +56,10 @@ router.post(
     if (materialId) {
       material = db.prepare('SELECT * FROM materials WHERE id = ? AND user_id = ?').get(materialId, uid);
       if (!material) throw new HttpError(404, 'Material not found.');
-      context = material.text.slice(0, 16000);
+      // Long documents: pick the passages that match the question, not only the first pages.
+      const outline = material.text.length > 4000 ? materialOutline(material.text).slice(0, 1200) : '';
+      const body = pickRelevantContext(material.text, message, 15000);
+      context = `${outline ? `MATERIAL OUTLINE:\n${outline}\n\n` : ''}${body}`;
       contextTitle = material.title;
     } else if (courseId) {
       const course = db.prepare('SELECT * FROM courses WHERE id = ? AND user_id = ?').get(courseId, uid);
@@ -55,8 +69,8 @@ router.post(
         .prepare('SELECT title, text FROM materials WHERE user_id = ? AND course_id = ? AND char_count > 40 ORDER BY created_at DESC LIMIT 5')
         .all(uid, courseId);
       if (mats.length) {
-        const per = Math.floor(16000 / mats.length);
-        context = mats.map((m) => `[${m.title}]\n${m.text.slice(0, per)}`).join('\n\n').slice(0, 16500);
+        const per = Math.floor(15000 / mats.length);
+        context = mats.map((m) => `[${m.title}]\n${pickRelevantContext(m.text, message, per)}`).join('\n\n').slice(0, 15500);
       }
     }
     if (mode === 'summarize' && !context) {
@@ -140,7 +154,7 @@ function quizRowSummary(q) {
     course_title: q.course_title || null,
     material_id: q.material_id,
     material_title: q.material_title || null,
-    difficulty: q.difficulty,
+    difficulty: normalizeDifficulty(q.difficulty),
     mode: q.mode === 'practical' ? 'practical' : 'standard',
     timer_mode: q.timer_mode,
     per_question_seconds: q.per_question_seconds,
@@ -185,18 +199,19 @@ router.post(
     const total = counts.mcq + counts.fill + counts.numerical + counts.theory;
     if (total < 1) throw new HttpError(400, 'Choose at least one question to generate.');
     if (total > 150) throw new HttpError(400, 'A quiz can have at most 150 questions.');
-    const difficulty = ['easy', 'medium', 'hard'].includes(req.body?.difficulty) ? req.body.difficulty : 'medium';
+    const difficulty = normalizeDifficulty(req.body?.difficulty);
     const mode = req.body?.mode === 'practical' ? 'practical' : 'standard';
     const timer = parseTimeSettings(req.body || {});
     const title = cleanText(req.body?.title, 140) || `${material.title} — ${mode === 'practical' ? 'Practical quiz' : 'Quiz'}`;
 
-    // Avoid asking the same questions again from earlier quizzes on this material.
+    // Avoid asking the same questions, concepts or reworded versions again from
+    // earlier quizzes on this material.
     const avoid = db
       .prepare(
-        'SELECT q.prompt FROM questions q JOIN quizzes z ON z.id = q.quiz_id WHERE z.user_id = ? AND z.material_id = ? ORDER BY z.id DESC, q.id ASC LIMIT 300'
+        'SELECT q.prompt, q.concept FROM questions q JOIN quizzes z ON z.id = q.quiz_id WHERE z.user_id = ? AND z.material_id = ? ORDER BY z.id DESC, q.id ASC LIMIT 400'
       )
       .all(uid, material.id)
-      .map((r) => r.prompt);
+      .map((r) => ({ prompt: r.prompt, concept: r.concept || '' }));
 
     const generated = await generateQuiz({ text: material.text, title, counts, difficulty, userId: uid, mode, avoid });
     if (!generated.questions.length) throw new HttpError(422, 'No questions could be created from this material. Try a longer document.');
@@ -208,9 +223,28 @@ router.post(
         )
         .run(uid, material.course_id || null, material.id, title, difficulty, mode, timer.timer_mode, timer.per_question_seconds, timer.total_seconds, generated.engine, nowIso());
       const id = Number(info.lastInsertRowid);
-      const ins = db.prepare('INSERT INTO questions (quiz_id, idx, type, prompt, options, answer, explanation, points, tolerance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const ins = db.prepare(
+        'INSERT INTO questions (quiz_id, idx, type, prompt, options, answer, answer_key, explanation, points, tolerance, scheme, concept, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      );
       generated.questions.forEach((q, i) => {
-        ins.run(id, i, q.type, q.prompt, q.options ? JSON.stringify(q.options) : null, String(q.answer), q.explanation || '', Number(q.points) || 1, Number(q.tolerance) || 0);
+        const optionsJson = q.options ? JSON.stringify(q.options) : null;
+        const key = q.answer_key || (optionsJson ? optionsLetter(optionsJson, q.answer) : '');
+        const scheme = Array.isArray(q.scheme) && q.scheme.length ? JSON.stringify(q.scheme) : '';
+        ins.run(
+          id,
+          i,
+          q.type,
+          q.prompt,
+          optionsJson,
+          String(q.answer),
+          key,
+          q.explanation || '',
+          Number(q.points) || 1,
+          Number(q.tolerance) || 0,
+          scheme,
+          String(q.concept || '').slice(0, 120),
+          String(q.source || '').slice(0, 600)
+        );
       });
       return id;
     });

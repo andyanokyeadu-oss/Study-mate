@@ -4,6 +4,7 @@ import { api, cls, formatDuration, timerLabel, TYPE_META } from '../api.js';
 import { Icon } from '../components/Icons.jsx';
 import { Alert, PageLoader, Spinner } from '../components/UI.jsx';
 import { ScoreRing } from '../components/Charts.jsx';
+import Markdown from '../components/Markdown.jsx';
 import { useToast } from '../App.jsx';
 
 function statusOf(q) {
@@ -120,6 +121,8 @@ export default function QuizResult() {
               const st = statusOf(q);
               const meta = TYPE_META[q.type] || { label: q.type };
               const resp = String(q.response ?? '').trim();
+              const written = q.type === 'theory' || q.type === 'case';
+              const correctKeyIdx = q.answer_key ? q.answer_key.toUpperCase().charCodeAt(0) - 65 : -1;
               return (
                 <div key={q.id} className={`card review-card ${st}`}>
                   <div className="wrap" style={{ gap: 6 }}>
@@ -128,16 +131,17 @@ export default function QuizResult() {
                     {st === 'correct' ? <span className="badge badge-good"><Icon name="check" size={12} /> Correct</span> : null}
                     {st === 'partial' ? <span className="badge badge-mid"><Icon name="check" size={12} /> Partly correct</span> : null}
                     {st === 'wrong' ? <span className="badge badge-low"><Icon name="x" size={12} /> {resp ? 'Incorrect' : 'Not answered'}</span> : null}
-                    {q.locked && q.type !== 'theory' ? <span className="badge badge-outline"><Icon name="timer" size={12} /> Timer ended</span> : null}
+                    {q.locked && !written ? <span className="badge badge-outline"><Icon name="timer" size={12} /> Timer ended</span> : null}
                     <span className="badge badge-brand" style={{ marginLeft: 'auto' }}>{q.awarded} / {q.points} pt{q.points === 1 ? '' : 's'}</span>
                   </div>
                   <div className="q-text">{q.prompt}</div>
 
-                  {q.type === 'mcq' && q.options?.length ? (
+                  {(q.type === 'mcq' || q.type === 'truefalse') && q.options?.length ? (
                     <div className="opt-list">
                       {q.options.map((opt, idx) => {
-                        const isCorrect = opt === q.correct_answer;
-                        const isChosen = opt === q.response;
+                        const letter = String.fromCharCode(65 + idx);
+                        const isCorrect = correctKeyIdx >= 0 ? idx === correctKeyIdx : opt === q.correct_answer;
+                        const isChosen = resp === opt || resp.toUpperCase() === letter;
                         return (
                           <div className="opt" key={idx} style={isCorrect ? { background: 'var(--good-soft)', borderColor: '#bbf7d9' } : isChosen ? { background: 'var(--low-soft)', borderColor: '#fecaca' } : undefined}>
                             <strong>{String.fromCharCode(65 + idx)}.</strong>
@@ -155,20 +159,32 @@ export default function QuizResult() {
                         <div className={`answer-box ${st === 'correct' ? 'good' : resp ? 'bad' : ''}`}>{resp || 'You did not answer this question.'}</div>
                       </div>
                       <div>
-                        <div className="review-label">{q.type === 'theory' ? 'Model answer' : 'Correct answer'}</div>
+                        <div className="review-label">{written ? 'Model answer' : 'Correct answer'}</div>
                         <div className="answer-box good">{q.correct_answer}</div>
                       </div>
                     </div>
                   )}
 
+                  {written && Array.isArray(q.scheme) && q.scheme.length ? (
+                    <div className="answer-box">
+                      <strong>Marking scheme ({q.points} marks):</strong>
+                      <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                        {q.scheme.map((s, i) => (
+                          <li key={i}>{s.point} <span className="muted">— {s.marks} mark{s.marks === 1 ? '' : 's'}</span></li>
+                        ))}
+                      </ol>
+                    </div>
+                  ) : null}
+
                   {q.feedback ? (
-                    <div className="small" style={{ color: 'var(--ink-2)' }}>
-                      <strong>{q.type === 'theory' ? 'Marker feedback: ' : 'Marking: '}</strong>{q.feedback}
+                    <div className="small" style={{ color: 'var(--ink-2)', whiteSpace: 'pre-wrap' }}>
+                      <strong>{written ? 'Marker feedback: ' : 'Marking: '}</strong>{q.feedback}
                     </div>
                   ) : null}
                   {q.explanation ? (
                     <div className="answer-box">
-                      <strong>Explanation: </strong>{q.explanation}
+                      <strong>Explanation</strong>
+                      <Markdown text={q.explanation} />
                     </div>
                   ) : null}
                 </div>

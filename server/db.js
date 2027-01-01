@@ -89,9 +89,13 @@ CREATE TABLE IF NOT EXISTS questions (
   prompt TEXT NOT NULL,
   options TEXT,
   answer TEXT NOT NULL DEFAULT '',
+  answer_key TEXT NOT NULL DEFAULT '',
   explanation TEXT NOT NULL DEFAULT '',
   points REAL NOT NULL DEFAULT 1,
-  tolerance REAL NOT NULL DEFAULT 0
+  tolerance REAL NOT NULL DEFAULT 0,
+  scheme TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS attempts (
@@ -118,9 +122,12 @@ CREATE TABLE IF NOT EXISTS attempt_answers (
   prompt TEXT NOT NULL,
   options TEXT,
   correct_answer TEXT NOT NULL DEFAULT '',
+  answer_key TEXT NOT NULL DEFAULT '',
   explanation TEXT NOT NULL DEFAULT '',
   points REAL NOT NULL DEFAULT 1,
   tolerance REAL NOT NULL DEFAULT 0,
+  scheme TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
   response TEXT,
   is_correct INTEGER,
   awarded REAL,
@@ -174,6 +181,21 @@ const answerCols = db.prepare('PRAGMA table_info(attempt_answers)').all();
 if (!answerCols.some((c) => c.name === 'answered_ms')) {
   db.exec('ALTER TABLE attempt_answers ADD COLUMN answered_ms INTEGER');
 }
+
+// Newer exam features: correct-answer identifier, marking scheme, concept label,
+// and the material quote that supports each question.
+const addCol = (table, cols, name, ddl) => {
+  if (!cols.some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+};
+const qCols = db.prepare('PRAGMA table_info(questions)').all();
+addCol('questions', qCols, 'answer_key', "answer_key TEXT NOT NULL DEFAULT ''");
+addCol('questions', qCols, 'scheme', "scheme TEXT NOT NULL DEFAULT ''");
+addCol('questions', qCols, 'concept', "concept TEXT NOT NULL DEFAULT ''");
+addCol('questions', qCols, 'source', "source TEXT NOT NULL DEFAULT ''");
+const aCols = db.prepare('PRAGMA table_info(attempt_answers)').all();
+addCol('attempt_answers', aCols, 'answer_key', "answer_key TEXT NOT NULL DEFAULT ''");
+addCol('attempt_answers', aCols, 'scheme', "scheme TEXT NOT NULL DEFAULT ''");
+addCol('attempt_answers', aCols, 'concept', "concept TEXT NOT NULL DEFAULT ''");
 
 function tx(fn) {
   db.exec('BEGIN');

@@ -397,7 +397,7 @@ export default function QuizPlayer() {
             </div>
             <div className="q-prompt">{q.prompt}</div>
 
-            {q.type === 'mcq' ? (
+            {(q.type === 'mcq' || q.type === 'truefalse') ? (
               <div role="radiogroup" aria-label="Answer options">
                 {(q.options || []).map((opt, idx) => {
                   const selected = value === opt;
@@ -410,11 +410,11 @@ export default function QuizPlayer() {
                   );
                 })}
               </div>
-            ) : q.type === 'theory' ? (
+            ) : (q.type === 'theory' || q.type === 'case') ? (
               <textarea
                 className="input"
                 rows={8}
-                placeholder="Write your answer here. Use your own words and include key terms from the lecture."
+                placeholder={q.type === 'case' ? 'Analyse the scenario. State your points, show any working, and justify your answer with key terms from the material.' : 'Write your answer here. Use your own words and include key terms from the lecture.'}
                 value={value}
                 disabled={qLocked}
                 onChange={(e) => onChange(q, e.target.value)}

@@ -182,7 +182,12 @@ function gradeObjective(qa, response) {
         // Reasonable rounding: accept a value rounded to the precision the student wrote.
         if (!ok && !expected.percent && !given.percent && !given.scientific) {
           const dec = Math.min(6, given.decimals);
-          if (Math.abs(Number(e.toFixed(dec)) - g) <= 1e-9) ok = true;
+          const rounded = Number(e.toFixed(dec));
+          // Do not let rounding turn a small nonzero answer into 0, or accept a
+          // rounded value that is far from the expected value (for example 1 for 0.6).
+          if (!(Math.abs(e) > 0 && rounded === 0) && Math.abs(e - g) <= Math.max(tol, Math.abs(e) * 0.05)) {
+            if (Math.abs(rounded - g) <= 1e-9) ok = true;
+          }
         }
         if (!ok && tol === 0 && Math.abs(e) > 0 && diff <= Math.abs(e) * 0.001) ok = true;
       }

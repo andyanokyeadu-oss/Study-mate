@@ -362,6 +362,11 @@ function main() {
   check(gradeObjective(frac, '1/2').is_correct === 1, 'numerical fraction');
   const rounded = { type: 'numerical', correct_answer: '7.389', points: 2, tolerance: 0.01 };
   check(gradeObjective(rounded, '7.39').is_correct === 1, 'numerical rounding');
+  const tiny = { type: 'numerical', correct_answer: '0.000018', points: 2, tolerance: 1.8e-7 };
+  check(gradeObjective(tiny, '0.000018').is_correct === 1, 'numerical tiny exact');
+  check(gradeObjective(tiny, '0').is_correct === 0, 'numerical zero rejected for tiny nonzero answer');
+  const small = { type: 'numerical', correct_answer: '0.6', points: 2, tolerance: 0 };
+  check(gradeObjective(small, '1').is_correct === 0, 'numerical far rounding rejected');
   // Theory with marking scheme: model answer should score well.
   const theoryQ = allQuestions.find((x) => x.subject === 'civil' && x.level === 'difficult' && x.q.type === 'theory') ||
     allQuestions.find((x) => x.q.type === 'theory');

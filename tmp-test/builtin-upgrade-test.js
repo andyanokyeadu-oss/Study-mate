@@ -178,6 +178,7 @@ function main() {
     if (name === 'civil') {
       check(!kb.terms.some((t) => t.key === 'structural'), 'civil: heading word STRUCTURAL not a lower-case term');
       check(!kb.sentences.some((s) => s === 'STRUCTURAL MECHANICS AND MATERIALS'), 'civil: uppercase heading not a sentence');
+      check(!kb.sentences.some((s) => s === 'Stress and strain example'), 'civil: title-style heading not a sentence');
     }
     check(kb.topics.length >= 1, `${name}: topics`);
     check(kb.terms.length >= 5, `${name}: terms`);
@@ -231,6 +232,15 @@ function main() {
         const ck = String(q.concept).toLowerCase();
         check(!concepts.has(ck), `${name}/${level}: duplicate concept in quiz: ${q.concept}`);
         concepts.add(ck);
+        if (q.type === 'theory' || q.type === 'case') {
+          const parts = String(q.answer).split(/(?<=\.)\s+/).map((s) => s.trim()).filter(Boolean);
+          const uniq = new Set(parts.map((s) => s.toLowerCase()));
+          check(uniq.size === parts.length, `${name}/${level}: no repeated support sentences in model answer (${q.answer.slice(0, 60)})`);
+        }
+        if (q.type === 'mcq' && q.options.every((o) => String(o).trim() && !String(o).includes('=') && !/^[\d.,eE+\-]+$/.test(String(o).trim()))) {
+          const cases = q.options.map((o) => /^[A-Z]/.test(String(o)));
+          check(cases.every((c) => c === cases[0]), `${name}/${level}: mcq options consistent capitalization`);
+        }
         allQuestions.push({ subject: name, level, q });
       }
       // Difficulty wording check (sample).
@@ -272,6 +282,10 @@ function main() {
   check(
     !allQuestions.some(({ q }) => /STRUCTURAL MECHANICS/.test(q.prompt) || q.answer === 'STRUCTURAL'),
     'uppercase heading never appears as a question or answer'
+  );
+  check(
+    !allQuestions.some(({ q }) => /Stress and strain example/.test(q.prompt) || /Stress and strain example/.test(q.answer || '')),
+    'title-style heading never appears as a question or answer'
   );
 
   console.log('\n=== 2b. True/false swap safety (direct pool check) ===');

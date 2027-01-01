@@ -60,6 +60,9 @@ function splitSentences(text) {
       if (/^(slide|speaker notes|slide \d+)\s*:?$/i.test(l)) return [];
       // All-uppercase lines are document headings, not study sentences or terms.
       if (!/[a-z]/.test(l) && /[A-Z]{2,}/.test(l)) return [];
+      // Title-style headings are short lines without sentence-ending punctuation.
+      const wordCount = l.split(/\s+/).filter(Boolean).length;
+      if (wordCount <= 6 && l.length < 60 && !/[.!?]$/.test(l)) return [];
       return l.split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/);
     });
   const out = [];
@@ -440,7 +443,7 @@ function chunkSentences(sentences, size) {
   return out;
 }
 
-const KNOWLEDGE_VERSION = 5;
+const KNOWLEDGE_VERSION = 6;
 
 function buildKnowledge(text, opts = {}) {
   const raw = String(text || '');

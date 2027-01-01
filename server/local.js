@@ -646,14 +646,39 @@ function buildTheoryPool(kb, level, practical) {
 
   const addTermQuestion = (term, prompt, approachLabel, extraSupport = [], extraTerms = []) => {
     if (term.term.length < 4) return;
-    const support = [...supportForTerm(kb, term), ...extraSupport].filter(Boolean).slice(0, 4);
+    const support = [];
+    const seenSupport = new Set();
+    for (const s of [...supportForTerm(kb, term), ...extraSupport]) {
+      if (!s) continue;
+      const key = String(s).trim().toLowerCase();
+      if (seenSupport.has(key)) continue;
+      seenSupport.add(key);
+      support.push(s);
+      if (support.length >= 4) break;
+    }
     if (!support.length) return;
     // Higher-level written questions need at least two evidence points from the
     // material so the marking scheme can test more than one idea.
     if (LEVEL_INDEX[level] >= 2 && support.length < 2) return;
     const scheme = buildScheme(term, support, criteriaFor(), total);
-    const model = [...support];
-    if (extraTerms.length) model.push(...extraTerms.map((t) => supportForTerm(kb, t)[0] || '').filter(Boolean));
+    const model = [];
+    const seenModel = new Set();
+    for (const s of support) {
+      const key = String(s).trim().toLowerCase();
+      if (seenModel.has(key)) continue;
+      seenModel.add(key);
+      model.push(s);
+    }
+    if (extraTerms.length) {
+      for (const t of extraTerms) {
+        const s = supportForTerm(kb, t)[0] || '';
+        if (!s) continue;
+        const key = String(s).trim().toLowerCase();
+        if (seenModel.has(key)) continue;
+        seenModel.add(key);
+        model.push(s);
+      }
+    }
     add({
       prompt,
       answer: model.join(' '),
@@ -1151,11 +1176,26 @@ function generateLocalQuiz(text, counts = {}, difficulty = 'intermediate', mode 
     }
   }
 
+  function capOption(s) {
+    const str = String(s || '').trim();
+    if (!str) return str;
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
   const questions = shuffled(picked).map((raw) => {
     const q = {};
     for (const [k, v] of Object.entries(raw)) {
       if (k.startsWith('__') || k === 'used') continue;
       q[k] = v;
+    }
+    if (q.type === 'mcq' && Array.isArray(q.options)) {
+      const isTermOption = (s) => {
+        const t = String(s || '').trim();
+        return t && !t.includes('=') && !/^[\d.,eE+\-]+$/.test(t);
+      };
+      if (q.options.every(isTermOption)) {
+        q.options = q.options.map(capOption);
+        q.answer = capOption(q.answer);
+      }
     }
     if (practical && q.type !== 'case') return toPracticalQuestion(q);
     if (q.type === 'mcq' && Array.isArray(q.options)) {

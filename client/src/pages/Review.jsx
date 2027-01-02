@@ -66,6 +66,7 @@ export default function ReviewPage() {
             <div key={item.id} className="card review-card wrong">
               <div className="wrap" style={{ gap: 6 }}>
                 <span className="badge badge-outline">{item.type}</span>
+                {item.concept ? <span className="badge badge-brand">{item.concept}</span> : null}
                 <span className="badge badge-low">Due {new Date(item.next_review_at).toLocaleDateString()}</span>
                 <span className="badge badge-brand" style={{ marginLeft: 'auto' }}>Interval: {item.interval_days} day{item.interval_days === 1 ? '' : 's'}</span>
               </div>

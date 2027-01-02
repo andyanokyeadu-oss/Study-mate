@@ -138,6 +138,7 @@ function buildResult(attempt) {
       answer_key: r.answer_key || '',
       scheme: parseJson(r.scheme) || null,
       explanation: r.explanation,
+      concept: r.concept || '',
       feedback: r.feedback || '',
       is_correct: r.is_correct === null || r.is_correct === undefined ? null : !!r.is_correct,
       awarded: Number(r.awarded || 0),

@@ -84,10 +84,28 @@ async function finalizeAttempt(attemptId) {
     const ins = db.prepare(
       'INSERT INTO review_items (user_id, attempt_id, quiz_id, material_id, type, prompt, correct_answer, explanation, concept, interval_days, next_review_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
+    // One review item per user and prompt. A wrong answer in a later attempt
+    // refreshes the existing item instead of adding a duplicate.
+    const keyOf = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const existing = db.prepare('SELECT id, prompt FROM review_items WHERE user_id = ?').all(attempt.user_id);
+    const byPrompt = new Map();
+    for (const row of existing) {
+      const key = keyOf(row.prompt);
+      if (key && !byPrompt.has(key)) byPrompt.set(key, row.id);
+    }
+    const upd = db.prepare(
+      'UPDATE review_items SET attempt_id = ?, quiz_id = ?, material_id = ?, type = ?, correct_answer = ?, explanation = ?, concept = ?, interval_days = 1, next_review_at = ?, last_reviewed_at = NULL WHERE id = ?'
+    );
     for (const { qa } of weakItems) {
-      const exists = db.prepare('SELECT id FROM review_items WHERE attempt_id = ? AND prompt = ?').get(attemptId, qa.prompt);
-      if (exists) continue;
-      ins.run(attempt.user_id, attemptId, attempt.quiz_id, materialId, qa.type, qa.prompt, qa.correct_answer || '', qa.explanation || '', qa.concept || '', 1, nextReview, now);
+      const key = keyOf(qa.prompt);
+      if (!key) continue;
+      const existingId = byPrompt.get(key);
+      if (existingId) {
+        upd.run(attemptId, attempt.quiz_id, materialId, qa.type, qa.correct_answer || '', qa.explanation || '', qa.concept || '', nextReview, existingId);
+        continue;
+      }
+      const info = ins.run(attempt.user_id, attemptId, attempt.quiz_id, materialId, qa.type, qa.prompt, qa.correct_answer || '', qa.explanation || '', qa.concept || '', 1, nextReview, now);
+      byPrompt.set(key, Number(info.lastInsertRowid));
     }
   } catch (err) {
     console.error('[review] save failed:', err.message);

@@ -83,18 +83,9 @@ function scanParagraphs(xml) {
   while ((m = token.exec(src))) {
     const chunk = m[0];
     if (chunk.startsWith('<a:p')) {
-      let text = '';
-      chunk.replace(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>|<a:br\b[^>]*\/?>|<a:tab\b[^>]*\/?>/g, (run) => {
-        if (run.startsWith('<a:br')) text += '\n';
-        else if (run.startsWith('<a:tab')) text += ' ';
-        else {
-          const t = run.replace(/^<a:t\b[^>]*>/, '').replace(/<\/a:t>$/, '');
-          text += decodeXml(t);
-        }
-        return '';
-      });
-      text = text.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, ' ').trim();
-      if (!text) continue;
+      // Some tools put several bullet items in one <a:p> with a new <a:pPr>
+      // before each run, or use <a:br/>. Split the paragraph where needed so
+      // every bullet, question and definition stays on its own line.
       let owner = null;
       for (let i = stack.length - 1; i >= 0; i--) {
         if (SHAPE_TAGS.has(stack[i].name)) {
@@ -104,9 +95,45 @@ function scanParagraphs(xml) {
       }
       const ph = owner && owner.ph ? owner.ph : '';
       if (SKIP_PLACEHOLDERS.has(ph)) continue;
-      const lvl = Number(((chunk.match(/<a:pPr\b[^>]*\blvl="(\d+)"/) || [])[1]) || 0);
-      const bullet = /<a:buChar\b|<a:buAutoNum\b/.test(chunk);
-      paragraphs.push({ text, ph, level: lvl, bullet });
+      const pieces = [];
+      let current = '';
+      let lvl = 0;
+      let bullet = false;
+      const flush = () => {
+        const t = current.replace(/[ \t\u00a0]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (t) pieces.push({ text: t, level: lvl, bullet });
+        current = '';
+      };
+      const pieceRe = /<a:pPr\b[^>]*\/?>|<a:br\b[^>]*\/?>|<a:fld\b[^>]*>[\s\S]*?<\/a:fld>|<a:r\b[^>]*>[\s\S]*?<\/a:r>|<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g;
+      let piece;
+      while ((piece = pieceRe.exec(chunk))) {
+        const p = piece[0];
+        if (p.startsWith('<a:pPr')) {
+          if (current.trim()) flush();
+          lvl = Number((p.match(/\blvl="(\d+)"/) || [])[1] || 0);
+          if (/\/>\s*$/.test(p)) {
+            // Attributes may sit on the pPr tag itself; inspect the next tag too.
+          }
+          continue;
+        }
+        if (p.startsWith('<a:br')) {
+          flush();
+          continue;
+        }
+        if (p.startsWith('<a:r') || p.startsWith('<a:fld')) {
+          p.replace(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g, (m, t) => {
+            current += decodeXml(t);
+            return '';
+          });
+          continue;
+        }
+        if (p.startsWith('<a:t')) current += decodeXml(piece[1] || '');
+      }
+      flush();
+      for (const item of pieces) {
+        const segBullet = item.bullet || bullet || /<a:buChar\b|<a:buAutoNum\b/.test(chunk);
+        paragraphs.push({ text: item.text, ph, level: item.level, bullet: segBullet });
+      }
       continue;
     }
     const closing = m[1] === '/';
@@ -124,7 +151,8 @@ function scanParagraphs(xml) {
     }
     if (name === 'p:cNvPr' && !closing) {
       const alt = String(attr(m[3], 'descr') || attr(m[3], 'title') || '').trim();
-      if (alt && /[A-Za-z]{2,}/.test(alt)) altTexts.push(alt);
+      const isFile = /^[\w./\\ -]+\.(png|jpe?g|gif|bmp|tiff?|webp|emf|wmf|svg)$/i.test(alt);
+      if (alt && /[A-Za-z]{2,}/.test(alt) && !isFile) altTexts.push(alt);
       continue;
     }
     if (!SHAPE_TAGS.has(name)) continue;

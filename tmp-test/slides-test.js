@@ -166,6 +166,16 @@ async function main() {
     assert.ok(imageOnly.text.length > 40, 'image-only deck must give enough readable text');
   });
 
+  // Deck written by a real PowerPoint writer (pptxgenjs).
+  const realOut = await extractDocument(fs.readFileSync(path.join(FIX, 'real-lecture.pptx')), 'real-lecture.pptx', mime);
+  check('real PPTX deck keeps bullets, questions and notes on separate lines', () => {
+    assert.equal(realOut.slideCount, 6);
+    assert.match(realOut.text, /Slide 1: Normal Stress and Strain\nDefinition: Normal stress is the internal force[^\n]*\n- Strain is calculated as ε = ΔL \/ L[^\n]*\nQuestion: What is Hooke’s law\?\nExample: A steel bar/);
+    assert.match(realOut.text, /Table: Grade \| Strength ; C20 \| 20 MPa ; C30 \| 30 MPa\./);
+    assert.match(realOut.text, /Slide 3\nText from slide images \(OCR\): Stress Strain Curve\. Yield Point\. Ultimate Strength\. Fracture Point\./);
+    assert.doesNotMatch(realOut.text, /Image description:.*\.png/);
+  });
+
   // Large deck: every slide is read, but text-only slides skip OCR.
   const big = await buildBigDeck(80);
   const bigOut = await extractDocument(big, 'big-deck.pptx', mime);

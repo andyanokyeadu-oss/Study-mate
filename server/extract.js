@@ -201,9 +201,12 @@ async function pdfToImages(pdfPath, outDir, dpi = 150) {
 
 async function pdfPageTexts(pdfPath) {
   if (!hasCommand('pdftotext')) return [];
-  const r = await runProcess('pdftotext', ['-layout', '-enc', 'UTF-8', pdfPath, '-'], { timeoutMs: 60000 });
+  // -raw keeps text boxes in their reading order, which is better for slides.
+  const r = await runProcess('pdftotext', ['-raw', '-enc', 'UTF-8', pdfPath, '-'], { timeoutMs: 60000 });
   if (r.code !== 0 || !r.stdout) return [];
-  return r.stdout.split('\f');
+  const pages = r.stdout.split('\f');
+  while (pages.length && !pages[pages.length - 1].trim()) pages.pop();
+  return pages;
 }
 
 // ---- OCR planning ---------------------------------------------------------

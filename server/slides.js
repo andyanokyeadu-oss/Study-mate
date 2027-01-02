@@ -427,12 +427,32 @@ function composeDeck(slides, ocrBySlide) {
 
 function makePdfSlides(pageTexts, pageImages) {
   return pageTexts.map((raw, i) => {
-    const lines = String(raw || '')
+    let lines = String(raw || '')
       .replace(/\r\n?/g, '\n')
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
-      .filter(Boolean);
-    const paragraphs = lines.map((text, n) => ({ text, ph: n === 0 && text.length <= 100 && !/[.!?]$/.test(text) ? 'title' : '', level: 0, bullet: false }));
+      .filter(Boolean)
+      .map((l) => l.replace(/([.!?])([A-Z])/g, '$1 $2'));
+    // Join wrapped lines of the same sentence, then split the result into
+    // separate sentences so each bullet, definition and question is classified.
+    const merged = [];
+    for (const line of lines) {
+      if (merged.length && !/[.!?;:]$/.test(merged[merged.length - 1]) && /^[a-z0-9(]/.test(line)) {
+        merged[merged.length - 1] += ' ' + line;
+      } else {
+        merged.push(line);
+      }
+    }
+    const paragraphs = [];
+    for (const block of merged) {
+      const parts = block.split(/(?<=[.!?])\s+(?=[A-Z0-9])/);
+      for (const part of parts) {
+        const text = part.trim();
+        if (!text) continue;
+        const isTitle = paragraphs.length === 0 && text.length <= 100 && !/[.!?]$/.test(text);
+        paragraphs.push({ text, ph: isTitle ? 'title' : '', level: 0, bullet: false });
+      }
+    }
     return {
       number: i + 1,
       paragraphs,

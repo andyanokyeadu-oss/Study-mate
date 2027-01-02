@@ -36,6 +36,7 @@ app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api', require('./routes/academics'));
 app.use('/api', require('./routes/study'));
 app.use('/api', require('./routes/attempts'));
+app.use('/api', require('./routes/review'));
 
 app.use('/api', (req, res, next) => next(new HttpError(404, 'Not found.')));
 

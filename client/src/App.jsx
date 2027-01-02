@@ -12,6 +12,7 @@ import StudyHub from './pages/StudyHub.jsx';
 import { QuizzesPage, QuizDetailPage } from './pages/Quizzes.jsx';
 import QuizPlayer from './pages/QuizPlayer.jsx';
 import QuizResult from './pages/QuizResult.jsx';
+import Review from './pages/Review.jsx';
 import Progress from './pages/Progress.jsx';
 import Profile from './pages/Profile.jsx';
 
@@ -103,6 +104,7 @@ const NAV = [
   { to: '/materials', label: 'My materials', icon: 'folder' },
   { to: '/study', label: 'Study Hub', icon: 'sparkles' },
   { to: '/quizzes', label: 'Quizzes', icon: 'clipboard' },
+  { to: '/review', label: 'Review queue', icon: 'refresh' },
   { to: '/progress', label: 'Progress', icon: 'chart' },
   { to: '/profile', label: 'Profile', icon: 'user' }
 ];
@@ -121,6 +123,7 @@ const PAGE_TITLES = [
   ['/materials', 'My materials'],
   ['/study', 'Study Hub'],
   ['/quizzes', 'Quizzes'],
+  ['/review', 'Review queue'],
   ['/progress', 'Progress'],
   ['/profile', 'Profile']
 ];
@@ -294,6 +297,7 @@ export default function App() {
                 <Route path="/quizzes" element={<QuizzesPage />} />
                 <Route path="/quizzes/:id" element={<QuizDetailPage />} />
                 <Route path="/progress" element={<Progress />} />
+                <Route path="/review" element={<Review />} />
                 <Route path="/profile" element={<Profile />} />
               </Route>
               <Route path="/quiz/:attemptId" element={<QuizPlayer />} />

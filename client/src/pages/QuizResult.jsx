@@ -69,6 +69,16 @@ export default function QuizResult() {
 
   const wrongCount = result.questions.filter((q) => statusOf(q) !== 'correct').length;
   const fullMarks = result.questions.filter((q) => Number(q.awarded) >= Number(q.points) && Number(q.points) > 0).length;
+  const weakTopics = useMemo(() => {
+    if (!result) return [];
+    const map = new Map();
+    for (const q of result.questions) {
+      if (q.is_correct && Number(q.awarded) >= Number(q.points) - 1e-9) continue;
+      const key = String(q.concept || '').trim() || 'General';
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  }, [result]);
 
   return (
     <div className="result-wrap">
@@ -96,6 +106,24 @@ export default function QuizResult() {
           <Link to="/progress" className="btn btn-ghost"><Icon name="chart" size={17} /> See my progress</Link>
         </div>
       </div>
+
+      {weakTopics.length ? (
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <h2>Topics to revise</h2>
+              <div className="card-sub">These topics had weak answers in this quiz. Review them, then try again.</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {weakTopics.map(([topic, count]) => (
+              <span key={topic} className="badge badge-low" style={{ padding: '6px 10px' }}>
+                {topic} <strong style={{ marginLeft: 4 }}>×{count}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div className="card">
         <div className="card-head">

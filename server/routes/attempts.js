@@ -38,6 +38,7 @@ async function finalizeAttempt(attemptId) {
   const endMs = attempt.expires_ms ? Math.min(now, attempt.expires_ms) : now;
   let score = 0;
   let maxScore = 0;
+  const weakItems = [];
   for (const qa of rows) {
     maxScore += Number(qa.points) || 0;
     const responded = qa.response !== null && qa.response !== undefined && String(qa.response).trim() !== '';
@@ -65,6 +66,8 @@ async function finalizeAttempt(attemptId) {
       );
     }
     score += Number(result.awarded) || 0;
+    const fullyCorrect = !!result.is_correct && Number(result.awarded) >= Number(qa.points) - 1e-9;
+    if (!fullyCorrect) weakItems.push({ qa, result });
     const endForQ = qa.deadline_ms && qa.deadline_ms < endMs ? qa.deadline_ms : endMs;
     const timeSpent = qa.served_ms ? Math.max(0, endForQ - qa.served_ms) : 0;
     db.prepare(
@@ -72,6 +75,24 @@ async function finalizeAttempt(attemptId) {
         locked = CASE WHEN locked = 1 OR (deadline_ms IS NOT NULL AND ? > deadline_ms) THEN 1 ELSE 0 END WHERE id = ?`
     ).run(result.is_correct ? 1 : 0, Number(result.awarded) || 0, result.feedback || '', Math.round(timeSpent), endMs, qa.id);
   }
+  // Save weak questions to the spaced review queue.
+  try {
+    const quiz = quizOf(db.prepare('SELECT * FROM attempts WHERE id = ?').get(attemptId));
+    const materialId = quiz ? quiz.material_id : null;
+    const now = new Date().toISOString();
+    const nextReview = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const ins = db.prepare(
+      'INSERT INTO review_items (user_id, attempt_id, quiz_id, material_id, type, prompt, correct_answer, explanation, concept, interval_days, next_review_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    for (const { qa } of weakItems) {
+      const exists = db.prepare('SELECT id FROM review_items WHERE attempt_id = ? AND prompt = ?').get(attemptId, qa.prompt);
+      if (exists) continue;
+      ins.run(attempt.user_id, attemptId, attempt.quiz_id, materialId, qa.type, qa.prompt, qa.correct_answer || '', qa.explanation || '', qa.concept || '', 1, nextReview, now);
+    }
+  } catch (err) {
+    console.error('[review] save failed:', err.message);
+  }
+
   db.prepare("UPDATE attempts SET status = 'completed', submitted_at = ?, submitted_ms = ?, score = ?, max_score = ?, duration_seconds = ? WHERE id = ?").run(
     nowIso(),
     now,

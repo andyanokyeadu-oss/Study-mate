@@ -190,6 +190,26 @@ CREATE TABLE IF NOT EXISTS question_bank (
   UNIQUE(material_id, prompt_key)
 );
 CREATE INDEX IF NOT EXISTS idx_bank_material ON question_bank(material_id);
+
+CREATE TABLE IF NOT EXISTS review_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  attempt_id INTEGER REFERENCES attempts(id) ON DELETE SET NULL,
+  quiz_id INTEGER REFERENCES quizzes(id) ON DELETE SET NULL,
+  material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
+  type TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL DEFAULT '',
+  correct_answer TEXT NOT NULL DEFAULT '',
+  explanation TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
+  interval_days INTEGER NOT NULL DEFAULT 1,
+  next_review_at TEXT NOT NULL,
+  last_reviewed_at TEXT,
+  review_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_user ON review_items(user_id);
+CREATE INDEX IF NOT EXISTS idx_review_next ON review_items(next_review_at);
 `);
 
 // Older databases were made before quiz modes existed.

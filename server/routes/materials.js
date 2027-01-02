@@ -6,7 +6,7 @@ const multer = require('multer');
 const { db, UPLOAD_DIR } = require('../db');
 const { wrap, nowIso, cleanText, toId, HttpError } = require('../util');
 const { requireAuth } = require('../auth');
-const { extractText, kindFromName } = require('../extract');
+const { extractDocument, kindFromName } = require('../extract');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -106,7 +106,8 @@ router.post(
     const stored = `${uid}/${crypto.randomUUID()}${ext}`;
     const abs = path.join(UPLOAD_DIR, stored);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    const text = await extractText(file.buffer, originalName, file.mimetype);
+    const extracted = await extractDocument(file.buffer, originalName, file.mimetype);
+    const text = extracted.text;
     fs.writeFileSync(abs, file.buffer);
     const title = cleanText(req.body?.title, 140) || originalName.replace(/\.[^.]+$/, '').slice(0, 140) || 'Untitled material';
     const mime = MIME_BY_EXT[ext] || file.mimetype || 'application/octet-stream';
@@ -118,7 +119,12 @@ router.post(
     const row = db.prepare('SELECT m.*, c.code AS course_code, c.color AS course_color FROM materials m LEFT JOIN courses c ON c.id = m.course_id WHERE m.id = ?').get(Number(info.lastInsertRowid));
     res.status(201).json({
       material: serialize(row),
-      warning: text.length < 40 ? 'The file is saved, but we could not read enough text from it. AI tools need readable text. Use a text-based PDF or type your notes in a TXT file.' : null
+      warning:
+        text.length < 40
+          ? extracted.kind === 'slides'
+            ? 'The file is saved, but we could not read enough text from it, even after OCR. Try a clearer PowerPoint file or type your notes in a TXT file.'
+            : 'The file is saved, but we could not read enough text from it, even after OCR. AI tools need readable text. Use a text-based PDF or type your notes in a TXT file.'
+          : null
     });
   })
 );

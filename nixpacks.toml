@@ -1,0 +1,10 @@
+[phases.setup]
+aptPkgs = [
+  "...",
+  "tesseract-ocr",
+  "tesseract-ocr-eng",
+  "poppler-utils",
+  "libreoffice-impress",
+  "fonts-liberation",
+  "fonts-dejavu-core"
+]
